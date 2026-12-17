@@ -219,3 +219,63 @@ class StocktakeIssuesWorkflowTests(TestCase):
         self.assertEqual(c_keep_b.good_quantity, 81)
         self.assertFalse(StocktakeCount.objects.filter(pk=c_drop_b.pk).exists())
         self.assertFalse(drop_b.is_active)
+
+    def test_split_and_apply_applies_approved_priced_and_moves_unresolved_to_followup(self):
+        approved_prod = Product.objects.create(name="Ready Item", barcode="RDY-1", selling_price="500.00")
+        unpriced_prod = Product.objects.create(name="Unpriced Item", barcode="UNP-1", selling_price="0.00")
+        flagged_prod = Product.objects.create(name="Flagged Item", barcode="FLG-1", selling_price="200.00")
+
+        StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=approved_prod,
+            good_quantity=12, approved_good_quantity=12,
+            status=StocktakeCount.STATUS_APPROVED, counted_by=self.jaden, approved_by=self.reviewer,
+        )
+        c_unpriced = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=unpriced_prod,
+            good_quantity=40, approved_good_quantity=40,
+            status=StocktakeCount.STATUS_COUNTED, counted_by=self.lekepee,
+        )
+        c_flagged = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=flagged_prod,
+            good_quantity=8, approved_good_quantity=8,
+            status=StocktakeCount.STATUS_RECOUNT, note="Check pack", counted_by=self.jaden,
+        )
+        self.zone.is_complete = True
+        self.zone.save(update_fields=["is_complete"])
+        self.session.status = StocktakeSession.STATUS_REVIEW
+        self.session.save(update_fields=["status"])
+
+        # Counter without apply_stocktakes cannot split-and-apply
+        self.client.force_login(self.jaden)
+        self.client.post(reverse("stocktake_split_and_apply", args=[self.session.pk]))
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_REVIEW)
+
+        # Reviewer/admin splits and applies
+        self.client.force_login(self.reviewer)
+        detail_res = self.client.get(reverse("stocktake_detail", args=[self.session.pk]))
+        self.assertContains(detail_res, "Move 2 unresolved to follow-up")
+
+        res = self.client.post(reverse("stocktake_split_and_apply", args=[self.session.pk]))
+        self.assertRedirects(res, reverse("stocktake_detail", args=[self.session.pk]))
+
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_APPLIED)
+        self.assertEqual(approved_prod.stock_on_hand, 12)
+        self.assertEqual(unpriced_prod.stock_on_hand, 0)
+        self.assertEqual(flagged_prod.stock_on_hand, 0)
+
+        follow_up = StocktakeSession.objects.get(name="First (Follow-up)")
+        self.assertEqual(follow_up.status, StocktakeSession.STATUS_COUNTING)
+        follow_zone = follow_up.zones.get(name="Inner")
+        self.assertFalse(follow_zone.is_complete)
+        self.assertTrue(follow_zone.assigned_users.filter(pk=self.jaden.pk).exists())
+        self.assertTrue(follow_zone.assigned_users.filter(pk=self.lekepee.pk).exists())
+
+        c_unpriced.refresh_from_db()
+        c_flagged.refresh_from_db()
+        self.assertEqual(c_unpriced.session_id, follow_up.pk)
+        self.assertEqual(c_unpriced.status, StocktakeCount.STATUS_COUNTED)
+        self.assertEqual(c_flagged.session_id, follow_up.pk)
+        self.assertEqual(c_flagged.status, StocktakeCount.STATUS_RECOUNT)
+        self.assertEqual(c_flagged.note, "Check pack")

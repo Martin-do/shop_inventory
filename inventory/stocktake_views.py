@@ -249,6 +249,11 @@ def _stocktake_detail_context(request, session, zones, staff):
         else {"total_issues": 0, "flagged_count": 0}
     )
 
+    approved_ready_count = session.counts.filter(
+        status=StocktakeCount.STATUS_APPROVED, product__selling_price__gt=0
+    ).count()
+    unresolved_count = filter_counts["all"] - approved_ready_count
+
     return {
         "session": session,
         "zones": zones,
@@ -260,6 +265,8 @@ def _stocktake_detail_context(request, session, zones, staff):
         "unpriced_products": unpriced_in_session(session),
         "issue_count": issue_summary["total_issues"],
         "flagged_issue_count": issue_summary["flagged_count"],
+        "approved_ready_count": approved_ready_count,
+        "unresolved_count": unresolved_count,
         "approvable_priced_count": session.counts.filter(
             status=StocktakeCount.STATUS_COUNTED, product__selling_price__gt=0
         ).count(),

@@ -32,6 +32,7 @@ urlpatterns = [
     path("stocktakes/<int:session_id>/approve-all/", granular_stocktake_views.stocktake_approve_all, name="stocktake_approve_all"),
     path("stocktakes/<int:session_id>/cancel/", granular_stocktake_views.stocktake_cancel, name="stocktake_cancel"),
     path("stocktakes/<int:session_id>/apply/", granular_stocktake_views.stocktake_apply, name="stocktake_apply"),
+    path("stocktakes/<int:session_id>/split-and-apply/", stocktake_issues.stocktake_split_and_apply, name="stocktake_split_and_apply"),
     path("stocktakes/<int:session_id>/issues/", stocktake_issues.stocktake_issues, name="stocktake_issues"),
     path("stocktakes/<int:session_id>/issues/flag/", stocktake_issues.stocktake_flag_issue, name="stocktake_flag_issue"),
     path("stocktakes/<int:session_id>/issues/merge/", stocktake_issues.stocktake_merge_duplicate, name="stocktake_merge_duplicate"),

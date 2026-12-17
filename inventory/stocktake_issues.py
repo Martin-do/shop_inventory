@@ -9,11 +9,12 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .access_control import has_access
-from .models import PriceEntryClaim, Product, UserProfile
-from .stocktake_models import StocktakeCount, StocktakeRemovedCount, StocktakeSession
+from .models import PriceEntryClaim, Product, StockMovement, UserProfile
+from .stocktake_models import StocktakeCount, StocktakeRemovedCount, StocktakeSession, StocktakeZone
 from .stocktake_views import MAX_STOCKTAKE_QUANTITY, _event
 
 
@@ -797,3 +798,117 @@ def stocktake_merge_duplicate(request, session_id):
         msg += " Duplicate product deactivated."
     messages.success(request, msg)
     return _safe_issues_redirect(request, session.pk)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def stocktake_split_and_apply(request, session_id):
+    if not has_access(request.user, "apply_stocktakes"):
+        messages.error(request, "You do not have permission to apply stocktakes.")
+        return redirect("stocktake_detail", session_id=session_id)
+
+    session = get_object_or_404(
+        StocktakeSession.objects.select_for_update(),
+        pk=session_id,
+        status=StocktakeSession.STATUS_REVIEW,
+    )
+    all_counts = list(
+        session.counts.select_for_update().select_related("product", "zone", "counted_by")
+    )
+    ready_counts = [
+        c for c in all_counts
+        if c.status == StocktakeCount.STATUS_APPROVED and c.product.selling_price > 0
+    ]
+    unresolved_counts = [
+        c for c in all_counts
+        if not (c.status == StocktakeCount.STATUS_APPROVED and c.product.selling_price > 0)
+    ]
+
+    if not ready_counts:
+        messages.error(request, "Approve at least one priced count before applying.")
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    if not unresolved_counts:
+        messages.info(request, "All counts are already approved and priced. Use Apply opening inventory.")
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    follow_up = StocktakeSession.objects.create(
+        name=f"{session.name} (Follow-up)"[:180],
+        blind_count=session.blind_count,
+        notes=f"Unresolved items moved from '{session.name}' (#{session.pk}).",
+        created_by=request.user,
+        status=StocktakeSession.STATUS_COUNTING,
+        started_at=timezone.now(),
+    )
+
+    zone_map = {}
+    for c in unresolved_counts:
+        if c.zone_id not in zone_map:
+            old_zone = c.zone
+            new_zone = StocktakeZone.objects.create(
+                session=follow_up,
+                name=old_zone.name,
+                description=old_zone.description,
+                is_complete=False,
+            )
+            assigned = list(old_zone.assigned_users.all())
+            if assigned:
+                new_zone.assigned_users.add(*assigned)
+            zone_map[c.zone_id] = new_zone
+        if c.counted_by_id:
+            zone_map[c.zone_id].assigned_users.add(c.counted_by_id)
+
+    for c in unresolved_counts:
+        c.session = follow_up
+        c.zone = zone_map[c.zone_id]
+        c.approved_by = None
+        c.approved_at = None
+        if c.status == StocktakeCount.STATUS_APPROVED:
+            c.status = StocktakeCount.STATUS_COUNTED
+        c.save(update_fields=["session", "zone", "approved_by", "approved_at", "status"])
+
+    totals = defaultdict(int)
+    for c in ready_counts:
+        totals[c.product_id] += c.approved_good_quantity or 0
+
+    products = Product.objects.select_for_update().filter(pk__in=totals)
+    movements = 0
+    for product in products:
+        target = totals[product.pk]
+        difference = target - product.stock_on_hand
+        if difference:
+            StockMovement.objects.create(
+                product=product,
+                actor=request.user,
+                movement_type=StockMovement.ADJUSTMENT,
+                quantity=difference,
+                note=f"Opening inventory: {session.name} (session #{session.pk})"[:240],
+            )
+            movements += 1
+
+    session.status = StocktakeSession.STATUS_APPLIED
+    session.applied_by = request.user
+    session.applied_at = timezone.now()
+    session.save(update_fields=["status", "applied_by", "applied_at"])
+
+    _event(
+        session,
+        request.user,
+        "applied",
+        f"Applied {movements} valid stock balances; moved {len(unresolved_counts)} unresolved item(s) to '{follow_up.name}'.",
+        {"products": len(totals), "movements": movements, "follow_up_session_id": follow_up.pk, "moved": len(unresolved_counts)},
+    )
+    _event(
+        follow_up,
+        request.user,
+        "created",
+        f"Follow-up stocktake created with {len(unresolved_counts)} unresolved item(s) from '{session.name}'.",
+        {"source_session_id": session.pk, "moved": len(unresolved_counts)},
+    )
+    messages.success(
+        request,
+        f"Applied {movements} product balance(s) from '{session.name}'. "
+        f"Moved {len(unresolved_counts)} unresolved item(s) to follow-up stocktake '{follow_up.name}'.",
+    )
+    return redirect("stocktake_detail", session_id=session.pk)
