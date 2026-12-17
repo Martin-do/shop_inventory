@@ -133,6 +133,12 @@
     Some products in this receipt are part of an active stocktake. The receipt can be reviewed now, but application will be blocked until that stocktake is applied or cancelled.
   </div>
   {% endif %}
+  {% if can_review and approvable_priced_count > 0 %}
+  <form method="post" action="{% url 'stock_receipt_approve_all' receipt.pk %}" style="margin-bottom:10px;">
+    {% csrf_token %}
+    <button class="button" type="submit">Approve All Priced Lines ({{ approvable_priced_count }})</button>
+  </form>
+  {% endif %}
   {% if can_apply %}
   <form method="post" action="{% url 'stock_receipt_apply' receipt.pk %}">
     {% csrf_token %}

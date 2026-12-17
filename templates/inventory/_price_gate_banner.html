@@ -4,6 +4,6 @@
     <strong>{{ unpriced_products|length }} product{{ unpriced_products|length|pluralize }} still need{{ unpriced_products|length|pluralize:"s," }} a selling price.</strong>
     <div style="color:var(--muted);font-size:14px">Nothing here can be approved or applied until every product has a price.</div>
   </div>
-  {% if perms.inventory.change_selling_price %}<a class="button primary" href="{% url 'price_entry' %}">Enter prices</a>{% endif %}
+  {% if perms.inventory.change_selling_price or can_change_selling_price %}<a class="button primary" href="{% url 'price_entry' %}">Enter prices</a>{% endif %}
 </div>
 {% endif %}

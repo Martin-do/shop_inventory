@@ -86,6 +86,8 @@ def product_delete(request, pk):
         blockers.append("sales history")
     if product.stocktake_counts.exists():
         blockers.append("stocktake history")
+    if product.removed_stocktake_counts.exists():
+        blockers.append("removed stocktake audit history")
     if product.receipt_lines.exists():
         blockers.append("stock receipt history")
 

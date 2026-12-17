@@ -33,8 +33,10 @@ class GranularPermissionMiddleware:
         return any(has_access(user, codename) for codename in STOCKTAKE_ENTRY_PERMISSIONS)
 
     def _has_required_access(self, user, url_name, codename):
-        if url_name in {"stocktake_list", "stocktake_detail"}:
+        if url_name in {"stocktake_list", "stocktake_detail", "stocktake_issues"}:
             return self._can_enter_stocktake(user)
+        if url_name == "stocktake_resolve_issue":
+            return has_access(user, "count_assigned_zones") or has_access(user, "review_stocktake_counts")
         if url_name in POS_LOOKUP_ENDPOINTS:
             # The checkout screen cannot work without looking products up, so
             # anyone allowed to use the POS may read the catalogue it sells from.

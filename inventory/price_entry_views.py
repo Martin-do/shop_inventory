@@ -13,15 +13,16 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from functools import wraps
 
 from .access_control import has_access, permission_required
-from .models import AuditLog, PriceEntryClaim, Product, StockReceiptLine
-from .stocktake_models import StocktakeCount
-from .pricing_gate import pending_unpriced_products, unpriced
+from .models import AuditLog, PriceEntryClaim, Product, StockReceipt, StockReceiptLine
+from .stocktake_models import StocktakeCount, StocktakeSession
+from .pricing_gate import OPEN_RECEIPT_STATUSES, OPEN_STOCKTAKE_STATUSES, pending_unpriced_products, unpriced
 
 BATCH_SIZE = 10
 CLAIM_MINUTES = 20
@@ -139,11 +140,50 @@ def claim_batch(request, scope, exclude_ids=(), size=BATCH_SIZE):
     return [_serialize(p, request.user) for p in products]
 
 
+def _pending_return_target(user):
+    can_view_all_stocktakes = any(
+        has_access(user, codename)
+        for codename in (
+            "view_all_stocktake_zones",
+            "create_stocktakes",
+            "assign_stocktake_teams",
+            "start_stocktakes",
+            "review_stocktake_counts",
+            "apply_stocktakes",
+        )
+    )
+    sessions = (
+        StocktakeSession.objects.filter(status__in=OPEN_STOCKTAKE_STATUSES, counts__isnull=False)
+        .distinct()
+        .order_by("-created_at")
+    )
+    if not can_view_all_stocktakes:
+        if has_access(user, "view_assigned_stocktakes"):
+            sessions = sessions.filter(zones__assigned_users__pk=user.pk)
+        else:
+            sessions = StocktakeSession.objects.none()
+    session = sessions.first()
+    if session:
+        return reverse("stocktake_detail", args=[session.pk]), f"Back to stocktake: {session.name}"
+
+    if has_access(user, "receive_stock"):
+        receipt = (
+            StockReceipt.objects.filter(status__in=OPEN_RECEIPT_STATUSES, lines__isnull=False)
+            .distinct()
+            .order_by("-created_at")
+            .first()
+        )
+        if receipt:
+            return reverse("stock_receipt_detail", args=[receipt.pk]), f"Back to receipt: {receipt.reference}"
+    return "", ""
+
+
 @permission_required("change_selling_price")
 def price_entry(request):
     base = Product.objects.filter(is_active=True)
     scope = "all" if request.GET.get("scope") == "all" else "pending"
     pending = pending_unpriced_products()
+    return_url, return_label = _pending_return_target(request.user)
     # Default: only stock waiting for approval. ?scope=all adds every other unpriced product.
     return render(request, "inventory/price_entry.html", {
         "queue": claim_batch(request, scope),
@@ -151,6 +191,8 @@ def price_entry(request):
         "total_missing": _missing_queryset(scope).count(),
         "scope": scope,
         "other_unpriced": unpriced(base).exclude(pk__in=pending.values("pk")).count(),
+        "return_url": return_url,
+        "return_label": return_label,
     })
 
 

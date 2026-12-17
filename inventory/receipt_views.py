@@ -132,11 +132,15 @@ def receipt_detail(request, receipt_id):
             "receipt": receipt,
             "lines": lines,
             "unapproved_count": unapproved_count,
+            "approvable_priced_count": lines.exclude(status=StockReceiptLine.STATUS_APPROVED).filter(
+                product__selling_price__gt=0
+            ).count(),
             "unpriced_products": unpriced_in_receipt(receipt),
             "can_review": has_access(request.user, "review_stock_receipts"),
             "can_apply": has_access(request.user, "apply_stock_receipts"),
             "can_create_products": has_access(request.user, "create_products"),
             "can_change_cost": has_access(request.user, "change_cost_price"),
+            "can_change_selling_price": has_access(request.user, "change_selling_price"),
             "can_edit_products": has_access(request.user, "edit_products"),
             "active_stocktake_products": active_stocktake_products,
         },
@@ -341,6 +345,42 @@ def receipt_review_line(request, receipt_id, line_id):
     line.approved_at = timezone.now()
     line.save(update_fields=["approved_quantity", "status", "approved_by", "approved_at", "updated_at"])
     messages.success(request, f"{line.product.name} approved at {approved} units.")
+    return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+
+@permission_required("review_stock_receipts")
+@require_POST
+@transaction.atomic
+def receipt_approve_all(request, receipt_id):
+    receipt = get_object_or_404(
+        StockReceipt.objects.select_for_update(),
+        pk=receipt_id,
+        status=StockReceipt.STATUS_SUBMITTED,
+    )
+    pending_lines = list(
+        receipt.lines.select_for_update()
+        .select_related("product")
+        .exclude(status=StockReceiptLine.STATUS_APPROVED)
+    )
+    now = timezone.now()
+    approved_num = 0
+    skipped_unpriced = 0
+    for line in pending_lines:
+        if not line.product.selling_price:
+            skipped_unpriced += 1
+            continue
+        line.approved_quantity = line.approved_quantity if line.approved_quantity is not None else line.quantity_received
+        line.status = StockReceiptLine.STATUS_APPROVED
+        line.approved_by = request.user
+        line.approved_at = now
+        line.save(update_fields=["approved_quantity", "status", "approved_by", "approved_at", "updated_at"])
+        approved_num += 1
+
+    suffix = f" Skipped {skipped_unpriced} unpriced line(s)." if skipped_unpriced else ""
+    if approved_num > 0:
+        messages.success(request, f"Approved {approved_num} priced receipt line(s).{suffix}")
+    else:
+        messages.warning(request, f"No priced receipt lines were eligible for bulk approval.{suffix}")
     return redirect("stock_receipt_detail", receipt_id=receipt.pk)
 
 

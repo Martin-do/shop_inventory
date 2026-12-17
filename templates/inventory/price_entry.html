@@ -84,12 +84,16 @@
 
 {{ queue|json_script:"pe-queue" }}
 {{ history|json_script:"pe-history-data" }}
+{{ return_url|json_script:"pe-return-url" }}
+{{ return_label|json_script:"pe-return-label" }}
 <script>
 (function(){
   const csrf='{{ csrf_token }}';
   const saveUrl='{% url "price_entry_save" %}', searchUrl='{% url "price_entry_search" %}';
   const items=JSON.parse(document.getElementById('pe-queue').textContent);
   let history=JSON.parse(document.getElementById('pe-history-data').textContent);
+  const returnUrl=JSON.parse(document.getElementById('pe-return-url').textContent);
+  const returnLabel=JSON.parse(document.getElementById('pe-return-label').textContent);
   const totalAtStart={{ total_missing }}, scope='{{ scope }}', nextUrl='{% url "price_entry_next" %}';
   let remaining=totalAtStart, exhausted=false;
   items.forEach(i=>{i.seen_price=i.selling_price;});
@@ -110,7 +114,8 @@
     const el=document.createElement('div');
     if(i>=items.length){
       el.className='pe-card pe-done';
-      el.innerHTML='<h2>All caught up</h2><p class="pe-hint">Every active product has a price. '+(savedCount?savedCount+' saved this session. ':'')+'New products will show up here when they are added.</p><div class="pe-actions" style="grid-template-columns:1fr 1fr"><button type="button" class="button" id="pe-back">Back</button><button type="button" class="button primary" id="pe-reload">Check for more</button></div>';
+      const returnLink=returnUrl?'<a class="button primary" href="'+esc(returnUrl)+'" style="grid-column:1/-1;text-align:center">'+esc(returnLabel||'Return to stock')+'</a>':'';
+      el.innerHTML='<h2>All caught up</h2><p class="pe-hint">Every active product has a price. '+(savedCount?savedCount+' saved this session. ':'')+'New products will show up here when they are added.</p><div class="pe-actions" style="grid-template-columns:1fr 1fr">'+returnLink+'<button type="button" class="button" id="pe-back">Back</button><button type="button" class="button primary" id="pe-reload">Check for more</button></div>';
       return el;
     }
     const p=items[i];

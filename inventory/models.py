@@ -105,6 +105,19 @@ class Product(models.Model):
     def stock_loose_units(self):
         return self.stock_on_hand % self.units_per_pack if self.units_per_pack else None
 
+    def valuation_for_quantity(self, quantity):
+        qty = int(quantity or 0)
+        if qty <= 0:
+            return Decimal(qty) * self.selling_price
+        if self.units_per_pack and self.pack_selling_price is not None:
+            packs, loose = divmod(qty, self.units_per_pack)
+            return (Decimal(packs) * self.pack_selling_price) + (Decimal(loose) * self.selling_price)
+        return Decimal(qty) * self.selling_price
+
+    @property
+    def stock_valuation(self):
+        return self.valuation_for_quantity(self.stock_on_hand)
+
 
 class StockMovement(models.Model):
     RECEIVE = "receive"

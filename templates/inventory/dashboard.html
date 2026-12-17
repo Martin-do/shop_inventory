@@ -14,8 +14,55 @@
   <article><span>{{ product_count }}</span><p>Products</p></article>
   <article style="{% if low_stock_count %}background: var(--amber-tint); border-color: var(--amber-line);{% endif %}"><span style="{% if low_stock_count %}color: var(--amber);{% endif %}">{{ low_stock_count }}</span><p>Low stock</p></article>
   <article><span>{{ sale_count }}</span><p>Sales</p></article>
-  {% if perms.inventory.view_stock_valuation %}<article><span>₦{{ stock_value|intcomma }}</span><p>Stock value</p></article>{% endif %}
+  {% if can_view_valuation %}<article><span>₦{{ stock_value|intcomma }}</span><p>Stock value</p></article>{% endif %}
 </section>
+
+{% if pending_stocktakes or pending_receipts %}
+<section class="panel" style="border-color: var(--amber-line); background: var(--amber-tint); margin-bottom: 18px;">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+    <div>
+      <h2 style="margin: 0 0 4px; font-size: 16px;">Pending inventory not yet in live stock</h2>
+      <p style="margin: 0; font-size: 13px; color: var(--muted);">Counted stocktakes and draft/submitted receipts do not update live stock{% if can_view_valuation %} or Stock value{% endif %} until approved and applied.</p>
+    </div>
+    {% if can_change_selling_price %}<a class="button" href="{% url 'price_entry' %}">Enter prices</a>{% endif %}
+  </div>
+  <div style="display: grid; gap: 10px; margin-top: 12px;">
+    {% for item in pending_stocktakes %}
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px;">
+      <div>
+        <strong>Stocktake: {{ item.name }}</strong> <span class="badge badge-low">{{ item.status_display }}</span>
+        <div style="font-size: 13px; color: var(--muted); margin-top: 2px;">
+          {{ item.product_count|intcomma }} product{{ item.product_count|pluralize }} · {{ item.total_units|intcomma }} unit{{ item.total_units|pluralize }}
+          {% if can_view_valuation %} · Est. ₦{{ item.estimated_value|intcomma }}{% endif %}
+          {% if item.unapproved_count %} · {{ item.unapproved_count|intcomma }} awaiting approval{% endif %}
+          {% if item.unpriced_count %} · <strong style="color: var(--amber);">{{ item.unpriced_count|intcomma }} unpriced</strong>{% endif %}
+        </div>
+      </div>
+      {% if can_open_stocktakes %}
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        {% if item.issue_count %}<a class="button" href="{% url 'stocktake_issues' item.id %}">Issues ({{ item.issue_count }})</a>{% endif %}
+        <a class="button primary" href="{% url 'stocktake_detail' item.id %}">Open stocktake</a>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% for item in pending_receipts %}
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px;">
+      <div>
+        <strong>Receipt: {{ item.reference }}</strong> <span class="badge badge-low">{{ item.status_display }}</span>
+        <div style="font-size: 13px; color: var(--muted); margin-top: 2px;">
+          {{ item.line_count|intcomma }} line{{ item.line_count|pluralize }} · {{ item.total_units|intcomma }} unit{{ item.total_units|pluralize }}
+          {% if can_view_valuation %} · Est. ₦{{ item.estimated_value|intcomma }}{% endif %}
+          {% if item.unapproved_count %} · {{ item.unapproved_count|intcomma }} awaiting approval{% endif %}
+          {% if item.unpriced_count %} · <strong style="color: var(--amber);">{{ item.unpriced_count|intcomma }} unpriced</strong>{% endif %}
+        </div>
+      </div>
+      {% if can_open_receipts %}<a class="button primary" href="{% url 'stock_receipt_detail' item.id %}">Open receipt</a>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 
 {% if perms.inventory.view_stock_movements %}
 <section class="panel" style="padding: 0; overflow: hidden;">

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import audit_views, granular_stocktake_views, price_entry_views, receipt_views, security_views, staff_access_views, views
+from . import audit_views, granular_stocktake_views, price_entry_views, receipt_views, security_views, staff_access_views, stocktake_issues, views
 from .hardened_sync import api_sync_offline
 
 
@@ -22,13 +22,20 @@ urlpatterns = [
     path("stock/receipts/<int:receipt_id>/lines/<int:line_id>/remove/", receipt_views.receipt_remove_line, name="stock_receipt_remove_line"),
     path("stock/receipts/<int:receipt_id>/submit/", receipt_views.receipt_submit, name="stock_receipt_submit"),
     path("stock/receipts/<int:receipt_id>/lines/<int:line_id>/review/", receipt_views.receipt_review_line, name="stock_receipt_review_line"),
+    path("stock/receipts/<int:receipt_id>/approve-all/", receipt_views.receipt_approve_all, name="stock_receipt_approve_all"),
     path("stock/receipts/<int:receipt_id>/apply/", receipt_views.receipt_apply, name="stock_receipt_apply"),
     path("stocktakes/", granular_stocktake_views.stocktake_list, name="stocktake_list"),
     path("stocktakes/new/", granular_stocktake_views.stocktake_create, name="stocktake_create"),
     path("stocktakes/<int:session_id>/", granular_stocktake_views.stocktake_detail, name="stocktake_detail"),
     path("stocktakes/<int:session_id>/start/", granular_stocktake_views.stocktake_start, name="stocktake_start"),
     path("stocktakes/<int:session_id>/review/", granular_stocktake_views.stocktake_submit_review, name="stocktake_submit_review"),
+    path("stocktakes/<int:session_id>/approve-all/", granular_stocktake_views.stocktake_approve_all, name="stocktake_approve_all"),
+    path("stocktakes/<int:session_id>/cancel/", granular_stocktake_views.stocktake_cancel, name="stocktake_cancel"),
     path("stocktakes/<int:session_id>/apply/", granular_stocktake_views.stocktake_apply, name="stocktake_apply"),
+    path("stocktakes/<int:session_id>/issues/", stocktake_issues.stocktake_issues, name="stocktake_issues"),
+    path("stocktakes/<int:session_id>/issues/flag/", stocktake_issues.stocktake_flag_issue, name="stocktake_flag_issue"),
+    path("stocktakes/<int:session_id>/issues/merge/", stocktake_issues.stocktake_merge_duplicate, name="stocktake_merge_duplicate"),
+    path("stocktakes/counts/<int:count_id>/resolve-issue/", stocktake_issues.stocktake_resolve_issue, name="stocktake_resolve_issue"),
     path("stocktakes/zones/<int:zone_id>/assign/", granular_stocktake_views.stocktake_assign_zone, name="stocktake_assign_zone"),
     path("stocktakes/zones/<int:zone_id>/count/", granular_stocktake_views.stocktake_count_zone, name="stocktake_count_zone"),
     path("stocktakes/zones/<int:zone_id>/save/", granular_stocktake_views.stocktake_save_count, name="stocktake_save_count"),

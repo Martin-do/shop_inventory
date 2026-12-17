@@ -216,10 +216,29 @@ class ExportAndDashboardVisibilityTests(TestCase):
         self.assertIn("Stock", header)
 
     def test_dashboard_hides_stock_value_without_valuation_permission(self):
+        from .stocktake_models import StocktakeCount, StocktakeSession, StocktakeZone
+        owner = User.objects.create_superuser("fp-dash-owner", "", "pw-Boss-12345")
+        session = StocktakeSession.objects.create(
+            name="First", created_by=owner, status=StocktakeSession.STATUS_COUNTING
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Inner")
+        product = Product.objects.get(barcode="7400")
+        StocktakeCount.objects.create(
+            session=session, zone=zone, product=product,
+            good_quantity=10, approved_good_quantity=10, counted_by=owner,
+        )
+
         grant(self.user, "view_sales_reports")
-        self.assertNotContains(self.client.get(reverse("dashboard")), "Stock value")
+        without_val = self.client.get(reverse("dashboard"))
+        self.assertNotContains(without_val, "Stock value")
+        self.assertNotContains(without_val, "₦")
+        self.assertContains(without_val, "Pending inventory not yet in live stock")
+        self.assertContains(without_val, "10 units")
+
         grant(self.user, "view_stock_valuation")
-        self.assertContains(self.client.get(reverse("dashboard")), "Stock value")
+        with_val = self.client.get(reverse("dashboard"))
+        self.assertContains(with_val, "Stock value")
+        self.assertContains(with_val, "Est. ₦100.00")
 
 
 class StaffManagementRuleTests(TestCase):

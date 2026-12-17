@@ -215,3 +215,17 @@ class PackSizePrefillTests(TestCase):
         Product.objects.create(name="Single", barcode="S1", selling_price=0)
         item = self.client.get(reverse("price_entry"), {"scope": "all"}).context["queue"][0]
         self.assertEqual(item["units_per_pack"], "")
+
+    def test_price_entry_provides_return_link_to_open_stocktake(self):
+        from .stocktake_models import StocktakeSession, StocktakeZone, StocktakeCount
+        product = Product.objects.create(name="Pending", barcode="P1", selling_price=0)
+        session = StocktakeSession.objects.create(
+            name="First", created_by=self.user, status=StocktakeSession.STATUS_COUNTING
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Inner")
+        StocktakeCount.objects.create(
+            session=session, zone=zone, product=product, good_quantity=5, counted_by=self.user
+        )
+        res = self.client.get(reverse("price_entry"))
+        self.assertEqual(res.context["return_url"], reverse("stocktake_detail", args=[session.pk]))
+        self.assertIn("First", res.context["return_label"])

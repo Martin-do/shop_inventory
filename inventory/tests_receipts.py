@@ -281,3 +281,63 @@ class SafeProductDeleteTests(TestCase):
         response = self.client.post(reverse("product_delete", args=[product.pk]))
         self.assertRedirects(response, reverse("product_list"))
         self.assertTrue(Product.objects.filter(pk=product.pk).exists())
+
+    def test_product_with_removed_stocktake_audit_cannot_be_deleted(self):
+        from .stocktake_models import StocktakeRemovedCount
+        product = Product.objects.create(
+            name="Removed Junk Scan",
+            barcode="6154000056186",
+            selling_price=Decimal("0.00"),
+        )
+        session = StocktakeSession.objects.create(name="First", created_by=self.owner)
+        zone = StocktakeZone.objects.create(session=session, name="Inner")
+        StocktakeRemovedCount.objects.create(
+            session=session,
+            zone=zone,
+            product=product,
+            original_count_id=1,
+            snapshot={"good_quantity": 0},
+            reason="Junk scan",
+            removed_by=self.owner,
+        )
+        response = self.client.post(reverse("product_delete", args=[product.pk]))
+        self.assertRedirects(response, reverse("product_list"))
+        self.assertTrue(Product.objects.filter(pk=product.pk).exists())
+
+
+class StockReceiptBulkApprovalTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_superuser("owner_bulk_rcpt", "bulk@example.com", "pw")
+        self.clerk = User.objects.create_user("bulk_rcpt_clerk", password="pw")
+        UserProfile.objects.create(user=self.clerk, role=UserProfile.ROLE_STOCK_CLERK)
+        self.priced = Product.objects.create(name="Priced Syrup", barcode="BR-1", selling_price=Decimal("500.00"))
+        self.unpriced = Product.objects.create(name="Unpriced Tablet", barcode="BR-2", selling_price=Decimal("0.00"))
+
+    def test_bulk_approve_approves_priced_lines_skips_unpriced_and_logs_audit(self):
+        from .models import AuditLog
+        receipt = StockReceipt.objects.create(
+            reference="DEL-BULK-1", created_by=self.clerk, status=StockReceipt.STATUS_SUBMITTED
+        )
+        line_priced = StockReceiptLine.objects.create(
+            receipt=receipt, product=self.priced, quantity_received=12, entered_by=self.clerk
+        )
+        line_unpriced = StockReceiptLine.objects.create(
+            receipt=receipt, product=self.unpriced, quantity_received=4, entered_by=self.clerk
+        )
+
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stock_receipt_approve_all", args=[receipt.pk]))
+        self.assertRedirects(response, reverse("stock_receipt_detail", args=[receipt.pk]))
+
+        line_priced.refresh_from_db()
+        line_unpriced.refresh_from_db()
+        self.assertEqual(line_priced.status, StockReceiptLine.STATUS_APPROVED)
+        self.assertEqual(line_priced.approved_quantity, 12)
+        self.assertEqual(line_unpriced.status, StockReceiptLine.STATUS_PENDING)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                object_type="inventory.stockreceiptline",
+                object_id=str(line_priced.pk),
+                action=AuditLog.ACTION_UPDATE,
+            ).exists()
+        )

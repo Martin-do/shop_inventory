@@ -58,6 +58,21 @@ class StockModelTests(TestCase):
         )
         self.assertFalse(Product.objects.with_stock().get().is_low_stock)
 
+    def test_stock_valuation_uses_pack_selling_price_for_full_packs(self):
+        product = Product.objects.create(
+            name="Syringe",
+            barcode="PACK-VAL-1",
+            selling_price=Decimal("100.00"),
+            units_per_pack=10,
+            pack_selling_price=Decimal("900.00"),
+        )
+        StockMovement.objects.create(
+            product=product, movement_type=StockMovement.RECEIVE, quantity=23, note="Initial"
+        )
+        annotated = Product.objects.with_stock().get(pk=product.pk)
+        # 2 full packs * 900 + 3 loose units * 100 = 2100.00
+        self.assertEqual(annotated.stock_valuation, Decimal("2100.00"))
+
 
 class AuthTests(TestCase):
     def test_protected_views_redirect_anonymous(self):

@@ -878,3 +878,110 @@ class UnpricedStocktakeGateTests(OpeningStocktakeTests):
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, StocktakeSession.STATUS_REVIEW)
         self.assertEqual(StockMovement.objects.filter(product=self.product).count(), 0)
+
+    def test_detail_renders_price_gate_banner_and_filters_review_rows(self):
+        self.product.selling_price = Decimal("0.00")
+        self.product.save()
+        priced_high = Product.objects.create(
+            name="Calcitab", barcode="CALC-100", selling_price=Decimal("250.00")
+        )
+        StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=self.product,
+            good_quantity=4, approved_good_quantity=4, counted_by=self.clerk,
+        )
+        StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=priced_high,
+            good_quantity=150, approved_good_quantity=150, counted_by=self.clerk,
+        )
+        self.session.status = StocktakeSession.STATUS_REVIEW
+        self.session.save(update_fields=["status"])
+        self.client.force_login(self.admin)
+
+        res = self.client.get(reverse("stocktake_detail", args=[self.session.pk]))
+        self.assertContains(res, "1 product still needs a selling price.")
+        self.assertContains(res, "Enter prices")
+
+        unpriced_res = self.client.get(reverse("stocktake_detail", args=[self.session.pk]), {"filter": "unpriced"})
+        self.assertEqual([c.product.name for c in unpriced_res.context["review_page"]], [self.product.name])
+        self.assertContains(unpriced_res, "Needs price")
+
+        high_res = self.client.get(reverse("stocktake_detail", args=[self.session.pk]), {"filter": "high", "q": "Calcitab"})
+        self.assertEqual([c.product.name for c in high_res.context["review_page"]], ["Calcitab"])
+
+    def test_bulk_approve_approves_priced_counted_lines_and_skips_unpriced_and_recount(self):
+        priced = Product.objects.create(name="Amlodipine", barcode="AML-1", selling_price=Decimal("500.00"))
+        recount_prod = Product.objects.create(name="Paracetamol", barcode="PAR-1", selling_price=Decimal("200.00"))
+        self.product.selling_price = Decimal("0.00")
+        self.product.save()
+
+        c_priced = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=priced,
+            good_quantity=10, approved_good_quantity=10, counted_by=self.clerk,
+        )
+        c_unpriced = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=self.product,
+            good_quantity=5, approved_good_quantity=5, counted_by=self.clerk,
+        )
+        c_recount = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=recount_prod,
+            good_quantity=3, approved_good_quantity=3, counted_by=self.clerk,
+            status=StocktakeCount.STATUS_RECOUNT,
+        )
+        self.session.status = StocktakeSession.STATUS_REVIEW
+        self.session.save(update_fields=["status"])
+
+        # Clerk without review permission cannot bulk-approve
+        self.client.force_login(self.clerk)
+        self.client.post(reverse("stocktake_approve_all", args=[self.session.pk]))
+        c_priced.refresh_from_db()
+        self.assertEqual(c_priced.status, StocktakeCount.STATUS_COUNTED)
+
+        # Admin bulk-approves: only priced & counted line moves to approved
+        self.client.force_login(self.admin)
+        self.client.post(reverse("stocktake_approve_all", args=[self.session.pk]))
+        c_priced.refresh_from_db()
+        c_unpriced.refresh_from_db()
+        c_recount.refresh_from_db()
+        self.assertEqual(c_priced.status, StocktakeCount.STATUS_APPROVED)
+        self.assertEqual(c_priced.approved_good_quantity, 10)
+        self.assertEqual(c_unpriced.status, StocktakeCount.STATUS_COUNTED)
+        self.assertEqual(c_recount.status, StocktakeCount.STATUS_RECOUNT)
+
+        # Price the remaining item and resolve recount, then bulk approve unlocks apply
+        self.product.selling_price = Decimal("100.00")
+        self.product.save()
+        self.client.post(reverse("stocktake_review_count", args=[c_recount.pk]), {
+            "action": "approve", "approved_good_quantity": "3",
+        })
+        self.client.post(reverse("stocktake_approve_all", args=[self.session.pk]))
+        self.client.post(reverse("stocktake_apply", args=[self.session.pk]))
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_APPLIED)
+
+    def test_cancel_stocktake_empty_vs_populated_and_applied_guard(self):
+        self.client.force_login(self.admin)
+        empty = StocktakeSession.objects.create(name="Empty Session", created_by=self.admin)
+        self.client.post(reverse("stocktake_cancel", args=[empty.pk]))
+        empty.refresh_from_db()
+        self.assertEqual(empty.status, StocktakeSession.STATUS_CANCELLED)
+
+        StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=self.product,
+            good_quantity=2, approved_good_quantity=2, counted_by=self.clerk,
+        )
+        # Populated session requires >= 5 char reason
+        self.client.post(reverse("stocktake_cancel", args=[self.session.pk]), {"reason": "no"})
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_DRAFT)
+
+        self.client.post(reverse("stocktake_cancel", args=[self.session.pk]), {"reason": "Superseded by newer count"})
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_CANCELLED)
+
+        # Applied session cannot be cancelled
+        applied = StocktakeSession.objects.create(
+            name="Applied", created_by=self.admin, status=StocktakeSession.STATUS_APPLIED
+        )
+        self.client.post(reverse("stocktake_cancel", args=[applied.pk]), {"reason": "Attempt cancel"})
+        applied.refresh_from_db()
+        self.assertEqual(applied.status, StocktakeSession.STATUS_APPLIED)

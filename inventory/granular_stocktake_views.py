@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.contrib.auth.models import User
-from django.db.models import Count, Sum
+from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -62,17 +62,6 @@ def stocktake_detail(request, session_id):
     if not can_view_all:
         zones = zones.filter(assigned_users__pk=request.user.pk)
 
-    product_totals = (
-        session.counts.values("product_id", "product__name", "product__barcode")
-        .annotate(
-            entered=Sum("good_quantity"),
-            approved=Sum("approved_good_quantity"),
-            damaged=Sum("damaged_quantity"),
-            expired=Sum("expired_quantity"),
-        )
-        .order_by("product__name")
-    )
-
     assignable_staff = []
     if has_access(request.user, "assign_stocktake_teams"):
         for user in User.objects.filter(is_active=True).order_by("username"):
@@ -82,14 +71,7 @@ def stocktake_detail(request, session_id):
     return render(
         request,
         "inventory/stocktake_detail.html",
-        {
-            "session": session,
-            "zones": zones,
-            "product_totals": product_totals[:100],
-            "staff": assignable_staff,
-            "recount_count": session.counts.filter(status=StocktakeCount.STATUS_RECOUNT).count(),
-            "unapproved_count": session.counts.exclude(status=StocktakeCount.STATUS_APPROVED).count(),
-        },
+        stocktake_views._stocktake_detail_context(request, session, zones, assignable_staff),
     )
 
 
@@ -276,4 +258,6 @@ stocktake_assign_zone = login_required(stocktake_views.stocktake_assign_zone.__w
 stocktake_start = login_required(stocktake_views.stocktake_start.__wrapped__)
 stocktake_submit_review = login_required(stocktake_views.stocktake_submit_review.__wrapped__)
 stocktake_review_count = login_required(stocktake_views.stocktake_review_count.__wrapped__)
+stocktake_approve_all = login_required(stocktake_views.stocktake_approve_all.__wrapped__)
+stocktake_cancel = login_required(stocktake_views.stocktake_cancel.__wrapped__)
 stocktake_apply = login_required(stocktake_views.stocktake_apply.__wrapped__)

@@ -18,8 +18,8 @@ from .forms import (
     AddToCartForm, CheckoutForm, ProductForm, ReceiveStockForm,
     StoreSettingsForm, CustomerForm, CategoryForm, StaffForm
 )
-from .models import Product, Sale, SaleItem, StockMovement, Customer, StoreSettings, Category, BackupLog, UserProfile
-from .stocktake_models import StocktakeSession
+from .models import Product, Sale, SaleItem, StockMovement, StockReceipt, StockReceiptLine, Customer, StoreSettings, Category, BackupLog, UserProfile
+from .stocktake_models import StocktakeCount, StocktakeSession
 
 
 from django.contrib.auth.views import redirect_to_login
@@ -109,15 +109,101 @@ def _cart_lines(cart):
 @role_required([UserProfile.ROLE_ADMIN])
 def dashboard(request):
     products = list(Product.objects.with_stock())
-    stock_values = [
-        product.stock_on_hand * product.selling_price
-        for product in products
-    ]
+    stock_values = [product.stock_valuation for product in products]
+    can_view_valuation = has_access(request.user, "view_stock_valuation")
+    can_open_stocktakes = any(
+        has_access(request.user, code)
+        for code in ("view_assigned_stocktakes", "view_all_stocktake_zones", "review_stocktake_counts", "apply_stocktakes")
+    )
+    can_open_receipts = has_access(request.user, "receive_stock")
+    can_change_selling_price = has_access(request.user, "change_selling_price")
+
+    open_sessions = (
+        StocktakeSession.objects.filter(
+            status__in=[
+                StocktakeSession.STATUS_DRAFT,
+                StocktakeSession.STATUS_COUNTING,
+                StocktakeSession.STATUS_REVIEW,
+            ],
+            counts__isnull=False,
+        )
+        .distinct()
+        .order_by("-created_at")
+    )
+    from .stocktake_issues import analyze_session_issues
+    pending_stocktakes = []
+    for session in open_sessions:
+        counts = list(session.counts.select_related("product"))
+        unpriced_ids = {c.product_id for c in counts if c.product.selling_price == 0}
+        est_val = sum(
+            (
+                c.product.valuation_for_quantity(
+                    c.approved_good_quantity if c.status == StocktakeCount.STATUS_APPROVED else c.good_quantity
+                )
+                for c in counts
+            ),
+            Decimal("0.00"),
+        )
+        issue_summary = analyze_session_issues(session)
+        pending_stocktakes.append({
+            "id": session.pk,
+            "name": session.name,
+            "status_display": session.get_status_display(),
+            "product_count": len({c.product_id for c in counts}),
+            "total_units": sum(c.good_quantity for c in counts),
+            "unapproved_count": sum(1 for c in counts if c.status != StocktakeCount.STATUS_APPROVED),
+            "unpriced_count": len(unpriced_ids),
+            "issue_count": issue_summary["total_issues"],
+            "flagged_issue_count": issue_summary["flagged_count"],
+            "estimated_value": est_val,
+        })
+
+    open_receipts = (
+        StockReceipt.objects.filter(
+            status__in=[StockReceipt.STATUS_DRAFT, StockReceipt.STATUS_SUBMITTED],
+            lines__isnull=False,
+        )
+        .distinct()
+        .order_by("-created_at")
+    )
+    pending_receipts = []
+    for receipt in open_receipts:
+        lines = list(receipt.lines.select_related("product"))
+        unpriced_ids = {line.product_id for line in lines if line.product.selling_price == 0}
+        est_val = sum(
+            (
+                line.product.valuation_for_quantity(
+                    line.approved_quantity if line.approved_quantity is not None else line.quantity_received
+                )
+                for line in lines
+            ),
+            Decimal("0.00"),
+        )
+        pending_receipts.append({
+            "id": receipt.pk,
+            "reference": receipt.reference,
+            "status_display": receipt.get_status_display(),
+            "line_count": len(lines),
+            "total_units": sum(
+                line.approved_quantity if line.approved_quantity is not None else line.quantity_received
+                for line in lines
+            ),
+            "unapproved_count": sum(1 for line in lines if line.status != StockReceiptLine.STATUS_APPROVED),
+            "unpriced_count": len(unpriced_ids),
+            "estimated_value": est_val,
+        })
+
     context = {
         "product_count": len(products),
         "low_stock_count": sum(1 for product in products if product.is_low_stock),
         "sale_count": Sale.objects.count(),
         "stock_value": sum(stock_values, Decimal("0.00")),
+        "can_view_valuation": can_view_valuation,
+        "can_open_stocktakes": can_open_stocktakes,
+        "can_open_receipts": can_open_receipts,
+        "can_change_selling_price": can_change_selling_price,
+        "pending_stocktakes": pending_stocktakes,
+        "pending_receipts": pending_receipts,
         "recent_movements": StockMovement.objects.select_related("product")[:8],
     }
     return render(request, "inventory/dashboard.html", context)

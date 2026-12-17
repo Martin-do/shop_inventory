@@ -62,9 +62,14 @@
 .suggest-option small{display:block;color:var(--muted);margin-top:2px}
 @media(max-width:780px){.scan-grid{grid-template-columns:1fr}.camera-wrap,.camera-wrap video{min-height:220px}.qty-grid,.details-grid{grid-template-columns:1fr 1fr}.page{padding:12px}.lookup-row{grid-template-columns:1fr}.lookup-row .button{width:100%}}
 </style>
-<a href="{% url 'stocktake_detail' session.id %}">← {{ session.name }}</a>
-<h1 style="margin-bottom:4px">{{ zone.name }}</h1>
-<p class="muted">Blind count: identify the product, enter the physical quantities, then save.</p>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div>
+    <a href="{% url 'stocktake_detail' session.id %}">← {{ session.name }}</a>
+    <h1 style="margin-bottom:4px">{{ zone.name }}</h1>
+    <p class="muted">Blind count: identify the product, enter the physical quantities, then save.</p>
+  </div>
+  <a class="button" href="{% url 'stocktake_issues' session.id %}">Flagged / Issues</a>
+</div>
 <div class="scan-grid">
 <section>
 <div class="camera-wrap" id="camera-wrap" hidden><video id="camera" playsinline muted></video><div class="scan-line"></div></div>

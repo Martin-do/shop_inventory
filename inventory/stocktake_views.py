@@ -4,8 +4,9 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.models import User
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -177,16 +178,7 @@ def stocktake_create(request):
 
 
 @role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK])
-def stocktake_detail(request, session_id):
-    session = get_object_or_404(StocktakeSession, pk=session_id)
-    if request.user.role != UserProfile.ROLE_ADMIN and not session.zones.filter(assigned_users=request.user).exists():
-        messages.error(request, "You are not assigned to this stocktake.")
-        return redirect("stocktake_list")
-
-    zones = session.zones.prefetch_related("assigned_users").annotate(item_count=Count("counts"))
-    if request.user.role != UserProfile.ROLE_ADMIN:
-        zones = zones.filter(assigned_users=request.user)
-
+def _stocktake_detail_context(request, session, zones, staff):
     product_totals = (
         session.counts.values("product_id", "product__name", "product__barcode")
         .annotate(
@@ -197,16 +189,115 @@ def stocktake_detail(request, session_id):
         )
         .order_by("product__name")
     )
-    context = {
+    all_counts = list(session.counts.select_related("product"))
+    total_entered_units = sum(c.good_quantity for c in all_counts)
+    session_estimated_value = sum(
+        (
+            c.product.valuation_for_quantity(
+                c.approved_good_quantity if c.status == StocktakeCount.STATUS_APPROVED else c.good_quantity
+            )
+            for c in all_counts
+        ),
+        Decimal("0.00"),
+    )
+
+    review_filter = request.GET.get("filter", "all").strip().lower()
+    if review_filter not in {"all", "unapproved", "unpriced", "recount", "zero", "high", "approved"}:
+        review_filter = "all"
+    review_q = request.GET.get("q", "").strip()
+
+    base_counts = session.counts.select_related("product", "zone", "counted_by").order_by("zone__name", "product__name")
+    filter_counts = {
+        "all": base_counts.count(),
+        "unapproved": base_counts.exclude(status=StocktakeCount.STATUS_APPROVED).count(),
+        "unpriced": base_counts.filter(product__selling_price=0).count(),
+        "recount": base_counts.filter(status=StocktakeCount.STATUS_RECOUNT).count(),
+        "zero": base_counts.filter(good_quantity=0).count(),
+        "high": base_counts.filter(good_quantity__gte=100).count(),
+        "approved": base_counts.filter(status=StocktakeCount.STATUS_APPROVED).count(),
+    }
+
+    review_qs = base_counts
+    if review_filter == "unapproved":
+        review_qs = review_qs.exclude(status=StocktakeCount.STATUS_APPROVED)
+    elif review_filter == "unpriced":
+        review_qs = review_qs.filter(product__selling_price=0)
+    elif review_filter == "recount":
+        review_qs = review_qs.filter(status=StocktakeCount.STATUS_RECOUNT)
+    elif review_filter == "zero":
+        review_qs = review_qs.filter(good_quantity=0)
+    elif review_filter == "high":
+        review_qs = review_qs.filter(good_quantity__gte=100)
+    elif review_filter == "approved":
+        review_qs = review_qs.filter(status=StocktakeCount.STATUS_APPROVED)
+
+    if review_q:
+        review_qs = review_qs.filter(
+            Q(product__name__icontains=review_q)
+            | Q(product__barcode__icontains=review_q)
+            | Q(product__variant__icontains=review_q)
+            | Q(zone__name__icontains=review_q)
+            | Q(counted_by__username__icontains=review_q)
+        )
+
+    review_page = Paginator(review_qs, 100).get_page(request.GET.get("page"))
+
+    from .stocktake_issues import analyze_session_issues
+    issue_summary = (
+        analyze_session_issues(session)
+        if session.status in {StocktakeSession.STATUS_COUNTING, StocktakeSession.STATUS_REVIEW}
+        else {"total_issues": 0, "flagged_count": 0}
+    )
+
+    return {
         "session": session,
         "zones": zones,
         "product_totals": product_totals[:100],
-        "staff": User.objects.filter(profile__role__in=[UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK], is_active=True).order_by("username"),
-        "recount_count": session.counts.filter(status=StocktakeCount.STATUS_RECOUNT).count(),
-        "unapproved_count": session.counts.exclude(status=StocktakeCount.STATUS_APPROVED).count(),
+        "product_totals_total": product_totals.count(),
+        "staff": staff,
+        "recount_count": filter_counts["recount"],
+        "unapproved_count": filter_counts["unapproved"],
         "unpriced_products": unpriced_in_session(session),
+        "issue_count": issue_summary["total_issues"],
+        "flagged_issue_count": issue_summary["flagged_count"],
+        "approvable_priced_count": session.counts.filter(
+            status=StocktakeCount.STATUS_COUNTED, product__selling_price__gt=0
+        ).count(),
+        "total_entered_units": total_entered_units,
+        "session_estimated_value": session_estimated_value,
+        "review_page": review_page,
+        "review_filter": review_filter,
+        "review_q": review_q,
+        "filter_counts": filter_counts,
+        "can_change_selling_price": has_access(request.user, "change_selling_price"),
+        "can_start": has_access(request.user, "start_stocktakes"),
+        "can_assign": has_access(request.user, "assign_stocktake_teams"),
+        "can_submit_review": has_access(request.user, "review_stocktake_counts"),
+        "can_review": has_access(request.user, "review_stocktake_counts"),
+        "can_apply": has_access(request.user, "apply_stocktakes"),
+        "can_view_valuation": has_access(request.user, "view_stock_valuation"),
     }
-    return render(request, "inventory/stocktake_detail.html", context)
+
+
+def stocktake_detail(request, session_id):
+    session = get_object_or_404(StocktakeSession, pk=session_id)
+    if request.user.role != UserProfile.ROLE_ADMIN and not session.zones.filter(assigned_users=request.user).exists():
+        messages.error(request, "You are not assigned to this stocktake.")
+        return redirect("stocktake_list")
+
+    zones = session.zones.prefetch_related("assigned_users").annotate(item_count=Count("counts"))
+    if request.user.role != UserProfile.ROLE_ADMIN:
+        zones = zones.filter(assigned_users=request.user)
+
+    staff = User.objects.filter(
+        profile__role__in=[UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK],
+        is_active=True,
+    ).order_by("username")
+    return render(
+        request,
+        "inventory/stocktake_detail.html",
+        _stocktake_detail_context(request, session, zones, staff),
+    )
 
 
 @role_required([UserProfile.ROLE_ADMIN])
@@ -447,6 +538,90 @@ def stocktake_review_count(request, count_id):
         count.save(update_fields=["approved_good_quantity", "recount_quantity", "status", "approved_by", "approved_at"])
     _event(count.session, request.user, "count_reviewed", f"Count reviewed for {count.product.name}.", {"count_id": count.pk, "action": action})
     return redirect("stocktake_detail", session_id=count.session_id)
+
+
+@role_required([UserProfile.ROLE_ADMIN])
+@require_POST
+@transaction.atomic
+def stocktake_approve_all(request, session_id):
+    session = get_object_or_404(
+        StocktakeSession.objects.select_for_update(),
+        pk=session_id,
+        status=StocktakeSession.STATUS_REVIEW,
+    )
+    approvable = session.counts.filter(
+        status=StocktakeCount.STATUS_COUNTED,
+        product__selling_price__gt=0,
+    )
+    now = timezone.now()
+    approved_num = approvable.update(
+        approved_good_quantity=F("good_quantity"),
+        status=StocktakeCount.STATUS_APPROVED,
+        approved_by=request.user,
+        approved_at=now,
+    )
+    unpriced_remaining = session.counts.exclude(status=StocktakeCount.STATUS_APPROVED).filter(
+        product__selling_price=0
+    ).count()
+    recount_remaining = session.counts.filter(status=StocktakeCount.STATUS_RECOUNT).count()
+
+    if approved_num:
+        _event(
+            session,
+            request.user,
+            "counts_bulk_approved",
+            f"Bulk-approved {approved_num} priced counts.",
+            {
+                "approved": approved_num,
+                "unpriced_skipped": unpriced_remaining,
+                "recount_skipped": recount_remaining,
+            },
+        )
+
+    skipped_parts = []
+    if unpriced_remaining:
+        skipped_parts.append(f"{unpriced_remaining} unpriced")
+    if recount_remaining:
+        skipped_parts.append(f"{recount_remaining} waiting for recount")
+    suffix = f" Skipped {', '.join(skipped_parts)}." if skipped_parts else ""
+
+    if approved_num > 0:
+        messages.success(request, f"Approved {approved_num} priced count(s).{suffix}")
+    else:
+        messages.warning(request, f"No priced counts were eligible for bulk approval.{suffix}")
+    return redirect("stocktake_detail", session_id=session.pk)
+
+
+@role_required([UserProfile.ROLE_ADMIN])
+@require_POST
+@transaction.atomic
+def stocktake_cancel(request, session_id):
+    session = get_object_or_404(StocktakeSession.objects.select_for_update(), pk=session_id)
+    if session.status == StocktakeSession.STATUS_APPLIED:
+        messages.error(request, "An applied stocktake cannot be cancelled.")
+        return redirect("stocktake_detail", session_id=session.pk)
+    if session.status == StocktakeSession.STATUS_CANCELLED:
+        messages.info(request, "This stocktake is already cancelled.")
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    reason = request.POST.get("reason", "").strip()
+    if session.counts.exists() and len(reason) < 5:
+        messages.error(request, "Enter a cancellation reason of at least 5 characters.")
+        return redirect("stocktake_detail", session_id=session.pk)
+    if not reason:
+        reason = "Empty stocktake cancelled"
+
+    session.status = StocktakeSession.STATUS_CANCELLED
+    session.save(update_fields=["status"])
+    _event(
+        session,
+        request.user,
+        "cancelled",
+        f"Stocktake '{session.name}' cancelled. Reason: {reason}"[:240],
+        {"reason": reason[:240]},
+    )
+    messages.success(request, f"Stocktake '{session.name}' cancelled.")
+    return redirect("stocktake_detail", session_id=session.pk)
 
 
 @role_required([UserProfile.ROLE_ADMIN])

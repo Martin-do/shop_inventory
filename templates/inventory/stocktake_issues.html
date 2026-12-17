@@ -1,0 +1,334 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+{% block title %}Issues & Clerk Review — {{ session.name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/stocktake.css' %}?v=20260804-1">{% endblock %}
+{% block page_class %}page-stocktake{% endblock %}
+{% block content %}
+<style>
+.issue-filters{padding:14px 16px;margin-bottom:16px;display:grid;gap:12px}
+.issue-pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.issue-pill-label{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+.issue-list{display:grid;gap:14px}
+.issue-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 6px 18px rgba(16,32,29,.04)}
+.issue-card.is-flagged{border-color:#e0b04a;background:#fffdf6}
+.issue-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.issue-badges{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.issue-badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.issue-badge-danger{background:#fdecec;color:#b42318}
+.issue-badge-warn{background:#fff2dc;color:#92400e}
+.issue-details{margin:6px 0 12px;padding-left:18px;color:var(--muted);font-size:13px}
+.issue-stats{display:flex;flex-wrap:wrap;gap:14px;padding:10px 12px;border-radius:10px;background:#f7faf8;font-size:13px;margin-bottom:12px}
+.issue-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.issue-form-grid label{font-size:12px;font-weight:700;display:grid;gap:4px}
+.issue-actions-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.dup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:10px}
+.dup-side{padding:12px;border:1px solid var(--line);border-radius:10px;background:#fcfdfc;font-size:13px}
+.dup-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+</style>
+
+<section class="stocktake-hero">
+  <div>
+    <a class="stocktake-back" href="{% url 'stocktake_detail' session.id %}">← Back to {{ session.name }}</a>
+    <div class="stocktake-title-row">
+      <h1>Discrepancies &amp; Clerk Review</h1>
+      <span class="status-pill status-{{ session.status }}">{{ session.get_status_display }}</span>
+    </div>
+    <p class="stocktake-subtitle">Review flagged items, duplicates, pack-price mismatches, and unpriced or zero-quantity lines. Push items back to the clerk who logged them or fix them directly.</p>
+  </div>
+  {% if can_review and unflagged_detected_count > 0 %}
+    {% if session.status == 'counting' or session.status == 'review' %}
+    <div class="stocktake-primary-actions">
+      <form method="post" action="{% url 'stocktake_flag_issue' session.id %}" onsubmit="return confirm('Flag all {{ unflagged_detected_count }} unflagged issue(s) so each clerk can review the ones they logged?');">
+        {% csrf_token %}
+        <input type="hidden" name="mode" value="all_detected">
+        <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+        <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+        <input type="hidden" name="ret_q" value="{{ q }}">
+        <button class="button primary" type="submit">Flag all detected issues for clerks ({{ unflagged_detected_count }})</button>
+      </form>
+    </div>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel issue-filters" style="margin-top:18px;">
+  <div class="issue-pills">
+    <span class="issue-pill-label">Issue</span>
+    <a class="button {% if issue_type == 'all' %}primary{% endif %}" href="?filter=all&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">All ({{ counts_by_type.all }})</a>
+    <a class="button {% if issue_type == 'flagged' %}primary{% endif %}" href="?filter=flagged&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Flagged for clerk ({{ counts_by_type.flagged }})</a>
+    <a class="button {% if issue_type == 'duplicate' %}primary{% endif %}" href="?filter=duplicate&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Duplicates ({{ counts_by_type.duplicate }})</a>
+    <a class="button {% if issue_type == 'pack_issue' %}primary{% endif %}" href="?filter=pack_issue&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Pack &amp; price ({{ counts_by_type.pack_issue }})</a>
+    <a class="button {% if issue_type == 'junk_name' %}primary{% endif %}" href="?filter=junk_name&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Junk names ({{ counts_by_type.junk_name }})</a>
+    <a class="button {% if issue_type == 'zero_qty' %}primary{% endif %}" href="?filter=zero_qty&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Zero qty ({{ counts_by_type.zero_qty }})</a>
+    <a class="button {% if issue_type == 'unpriced' %}primary{% endif %}" href="?filter=unpriced&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}">Unpriced ({{ counts_by_type.unpriced }})</a>
+  </div>
+
+  {% if clerks %}
+  <div class="issue-pills">
+    <span class="issue-pill-label">Clerk</span>
+    <a class="button {% if selected_clerk == 'all' %}primary{% endif %}" href="?filter={{ issue_type }}&clerk=all{% if q %}&q={{ q|urlencode }}{% endif %}">All clerks</a>
+    {% for cl in clerks %}
+      <a class="button {% if selected_clerk == cl.id|stringformat:'s' %}primary{% endif %}" href="?filter={{ issue_type }}&clerk={{ cl.id }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ cl.username }} ({{ cl.issue_count }})</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <input type="hidden" name="filter" value="{{ issue_type }}">
+    <input type="hidden" name="clerk" value="{{ selected_clerk }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search product, barcode, variant, zone, clerk, note..." style="flex:1;min-width:220px;">
+    <button class="button" type="submit">Search</button>
+    {% if q %}<a class="button" href="?filter={{ issue_type }}&clerk={{ selected_clerk|urlencode }}">Clear</a>{% endif %}
+  </form>
+</section>
+
+{% if can_review and session.can_count and duplicate_groups %}
+  {% if issue_type == 'all' or issue_type == 'duplicate' %}
+  <section class="stocktake-section" style="margin-top:18px;margin-bottom:20px;">
+    <details class="panel" open style="padding:16px;">
+      <summary style="cursor:pointer;font-weight:800;font-size:16px;">Duplicate consolidation ({{ duplicate_groups|length }} group{{ duplicate_groups|length|pluralize }})</summary>
+      <p style="margin:6px 0 12px;color:var(--muted);font-size:13px;">Merge duplicate products onto a single record. Choose <strong>keep qty</strong> if the second entry was a recount of the same shelf, or <strong>sum both</strong> if they are separate stock.</p>
+      <div style="display:grid;gap:14px;">
+        {% for group in duplicate_groups %}
+        <div style="border:1px solid var(--line);border-radius:12px;padding:14px;">
+          <strong>{{ group.label }}</strong>
+          <div class="dup-grid">
+            {% for dc in group.counts %}
+            <div class="dup-side">
+              <div><strong>#{{ dc.product_id }} {{ dc.product.name }}</strong>{% if dc.product.variant %} ({{ dc.product.variant }}){% endif %}</div>
+              <div style="color:var(--muted);margin-top:3px;">{% if dc.product.barcode|slice:":7" == "MANUAL-" %}No physical barcode{% else %}{{ dc.product.barcode }}{% endif %} · {{ dc.zone.name }}</div>
+              <div style="margin-top:4px;">Qty: <strong>{{ dc.good_quantity }}</strong> · Price: <strong>₦{{ dc.product.selling_price|intcomma }}</strong> · By: <strong>{{ dc.counted_by.username }}</strong> ({{ dc.counted_at|date:"M j, H:i" }})</div>
+            </div>
+            {% endfor %}
+          </div>
+          {% if group.counts|length >= 2 %}
+            {% with first=group.counts.0 %}
+              {% for other in group.counts|slice:"1:" %}
+              <div class="dup-actions">
+                <form method="post" action="{% url 'stocktake_merge_duplicate' session.id %}" onsubmit="return confirm('Keep #{{ first.product_id }} ({{ first.good_quantity }}) and remove #{{ other.product_id }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="keep_count_id" value="{{ first.id }}">
+                  <input type="hidden" name="drop_count_id" value="{{ other.id }}">
+                  <input type="hidden" name="qty_mode" value="keep">
+                  <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+                  <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+                  <input type="hidden" name="ret_q" value="{{ q }}">
+                  <button class="button" type="submit">Keep #{{ first.product_id }} (qty {{ first.good_quantity }})</button>
+                </form>
+                <form method="post" action="{% url 'stocktake_merge_duplicate' session.id %}" onsubmit="return confirm('Keep #{{ first.product_id }} and add {{ other.good_quantity }} from #{{ other.product_id }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="keep_count_id" value="{{ first.id }}">
+                  <input type="hidden" name="drop_count_id" value="{{ other.id }}">
+                  <input type="hidden" name="qty_mode" value="sum">
+                  <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+                  <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+                  <input type="hidden" name="ret_q" value="{{ q }}">
+                  <button class="button primary" type="submit">Keep #{{ first.product_id }} &amp; sum ({{ first.good_quantity|add:other.good_quantity }})</button>
+                </form>
+                <form method="post" action="{% url 'stocktake_merge_duplicate' session.id %}" onsubmit="return confirm('Keep #{{ other.product_id }} ({{ other.good_quantity }}) and remove #{{ first.product_id }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="keep_count_id" value="{{ other.id }}">
+                  <input type="hidden" name="drop_count_id" value="{{ first.id }}">
+                  <input type="hidden" name="qty_mode" value="keep">
+                  <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+                  <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+                  <input type="hidden" name="ret_q" value="{{ q }}">
+                  <button class="button" type="submit">Keep #{{ other.product_id }} (qty {{ other.good_quantity }})</button>
+                </form>
+                <form method="post" action="{% url 'stocktake_merge_duplicate' session.id %}" onsubmit="return confirm('Keep #{{ other.product_id }} and add {{ first.good_quantity }} from #{{ first.product_id }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="keep_count_id" value="{{ other.id }}">
+                  <input type="hidden" name="drop_count_id" value="{{ first.id }}">
+                  <input type="hidden" name="qty_mode" value="sum">
+                  <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+                  <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+                  <input type="hidden" name="ret_q" value="{{ q }}">
+                  <button class="button primary" type="submit">Keep #{{ other.product_id }} &amp; sum ({{ other.good_quantity|add:first.good_quantity }})</button>
+                </form>
+              </div>
+              {% endfor %}
+            {% endwith %}
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+  </section>
+  {% endif %}
+{% endif %}
+
+<section class="issue-list">
+  {% for item in page_obj %}
+    {% with c=item.count p=item.count.product %}
+    <article class="issue-card {% if item.is_flagged %}is-flagged{% endif %}">
+      <div class="issue-card-head">
+        <div>
+          <strong style="font-size:17px;">{{ p.name }}</strong>{% if p.variant %} <span style="color:var(--muted);">({{ p.variant }})</span>{% endif %}
+          <div style="font-size:13px;color:var(--muted);margin-top:2px;">
+            Prod #{{ p.pk }} · {% if p.barcode|slice:":7" == "MANUAL-" %}No physical barcode{% else %}{{ p.barcode }}{% endif %} · Zone: <strong>{{ c.zone.name }}</strong> · Logged by: <strong>{{ c.counted_by.username }}</strong> ({{ c.counted_at|date:"M j, H:i" }})
+          </div>
+        </div>
+        <span class="badge {% if item.is_flagged %}badge-low{% elif c.status == 'approved' %}badge-ok{% endif %}">
+          {% if item.is_flagged %}Flagged for clerk{% else %}{{ c.get_status_display }}{% endif %}
+        </span>
+      </div>
+
+      <div class="issue-badges">
+        {% for iss in item.issues %}
+          <span class="issue-badge issue-badge-{{ iss.severity }}">{{ iss.label }}</span>
+        {% endfor %}
+      </div>
+      <ul class="issue-details">
+        {% for iss in item.issues %}
+          <li><strong>{{ iss.label }}:</strong> {{ iss.detail }}</li>
+        {% endfor %}
+      </ul>
+
+      <div class="issue-stats">
+        <span>Saved qty: <strong>{{ c.good_quantity }}</strong>{% if c.count_entry_mode == 'packs' and c.units_per_pack_snapshot %} ({{ c.pack_count_entered|default:0 }}×{{ c.units_per_pack_snapshot }} + {{ c.loose_units_entered|default:0 }}){% endif %}</span>
+        <span>Unit price: <strong>{% if p.selling_price %}₦{{ p.selling_price|intcomma }}{% else %}₦0.00 (Unpriced){% endif %}</strong></span>
+        {% if item.effective_upp %}<span>Pack size: <strong>{{ item.effective_upp }}</strong></span>{% endif %}
+        {% if item.implied_pack_price != None %}<span>1 Pack price: <strong>₦{{ item.implied_pack_price|intcomma }}</strong>{% if p.pack_selling_price == None %} (unit × pack){% endif %}</span>{% endif %}
+      </div>
+
+      {% if c.note %}
+        <div style="padding:8px 12px;border-radius:8px;background:#fdf6e3;border:1px solid #e0b04a;font-size:13px;margin-bottom:12px;">
+          <strong>Note:</strong> {{ c.note }}
+        </div>
+      {% endif %}
+
+      {% if can_review %}
+        {% if session.status == 'counting' or session.status == 'review' %}
+        <form method="post" action="{% url 'stocktake_flag_issue' session.id %}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+          {% csrf_token %}
+          <input type="hidden" name="count_id" value="{{ c.id }}">
+          <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+          <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+          <input type="hidden" name="ret_q" value="{{ q }}">
+          <input type="hidden" name="ret_page" value="{{ page_obj.number }}">
+          <input type="text" name="note" value="{{ c.note }}" placeholder="Instruction for {{ c.counted_by.username }} (optional)" maxlength="240" style="flex:1;min-width:220px;">
+          <button class="button" type="submit">{% if item.is_flagged %}Update flag for {{ c.counted_by.username }}{% else %}Flag for {{ c.counted_by.username }}{% endif %}</button>
+        </form>
+        {% endif %}
+      {% endif %}
+
+      {% if item.can_edit_row %}
+      <form method="post" action="{% url 'stocktake_resolve_issue' c.id %}" class="issue-resolve-form" data-mode="{{ c.count_entry_mode }}">
+        {% csrf_token %}
+        <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+        <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+        <input type="hidden" name="ret_q" value="{{ q }}">
+        <input type="hidden" name="ret_page" value="{{ page_obj.number }}">
+        <div class="issue-form-grid">
+          <label>Count mode
+            <select name="count_entry_mode" class="js-issue-mode">
+              <option value="units" {% if c.count_entry_mode != 'packs' %}selected{% endif %}>Total units</option>
+              <option value="packs" {% if c.count_entry_mode == 'packs' %}selected{% endif %}>Packs + loose</option>
+            </select>
+          </label>
+          <label class="js-unit-field" {% if c.count_entry_mode == 'packs' %}hidden{% endif %}>Good quantity
+            <input type="number" name="good_quantity" min="0" max="9999" value="{{ c.good_quantity }}">
+          </label>
+          <label class="js-pack-field" {% if c.count_entry_mode != 'packs' %}hidden{% endif %}>Units / pack
+            <input type="number" name="units_per_pack" min="2" value="{{ item.effective_upp }}">
+          </label>
+          <label class="js-pack-field" {% if c.count_entry_mode != 'packs' %}hidden{% endif %}>Full packs
+            <input type="number" name="pack_count" min="0" max="9999" value="{{ c.pack_count_entered|default:0 }}">
+          </label>
+          <label class="js-pack-field" {% if c.count_entry_mode != 'packs' %}hidden{% endif %}>Loose units
+            <input type="number" name="loose_units" min="0" max="9999" value="{{ c.loose_units_entered|default:0 }}">
+          </label>
+
+          {% if can_edit_products %}
+          <label>Product name
+            <input type="text" name="product_name" value="{{ p.name }}" maxlength="180">
+          </label>
+          <label>Variant / size
+            <input type="text" name="product_variant" value="{{ p.variant }}" maxlength="80">
+          </label>
+          {% endif %}
+
+          {% if can_change_selling_price %}
+          <label>Unit selling price (₦)
+            <input type="number" name="selling_price" min="0" step="0.01" value="{{ p.selling_price }}">
+          </label>
+          {% if not can_edit_products %}
+          <label class="js-unit-field" {% if c.count_entry_mode == 'packs' %}hidden{% endif %}>Units / pack (optional)
+            <input type="number" name="units_per_pack" min="2" value="{{ item.effective_upp }}">
+          </label>
+          {% endif %}
+          <label>Pack price (₦, optional)
+            <input type="number" name="pack_selling_price" min="0" step="0.01" value="{% if p.pack_selling_price != None %}{{ p.pack_selling_price }}{% endif %}" placeholder="Blank = unit × pack">
+          </label>
+          {% endif %}
+
+          <label>Resolution note
+            <input type="text" name="note" value="" placeholder="What was fixed (optional)" maxlength="240">
+          </label>
+        </div>
+        <div class="issue-actions-row">
+          <button class="button primary" type="submit" name="action" value="resolve">Save &amp; mark resolved</button>
+        </div>
+      </form>
+      {% endif %}
+
+      {% if item.can_remove_row %}
+      <details style="margin-top:10px;">
+        <summary style="cursor:pointer;font-size:13px;color:var(--danger);font-weight:700;">Remove this count from stocktake</summary>
+        <form method="post" action="{% url 'stocktake_resolve_issue' c.id %}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;" onsubmit="return confirm('Remove {{ p.name|escapejs }} from {{ c.zone.name|escapejs }}?');">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="remove">
+          <input type="hidden" name="ret_filter" value="{{ issue_type }}">
+          <input type="hidden" name="ret_clerk" value="{{ selected_clerk }}">
+          <input type="hidden" name="ret_q" value="{{ q }}">
+          <input type="hidden" name="ret_page" value="{{ page_obj.number }}">
+          <input type="text" name="reason" placeholder="Reason for removal (min 5 chars)" {% if not can_review %}required minlength="5"{% endif %} style="flex:1;min-width:200px;">
+          {% if can_toggle_products %}
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;">
+            <input type="checkbox" name="deactivate_product" value="1" {% if 'junk_name' in item.codes %}checked{% endif %}>
+            Also deactivate unused product
+          </label>
+          {% endif %}
+          <button class="button" type="submit" style="border-color:var(--danger);color:var(--danger);">Remove count</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% endwith %}
+  {% empty %}
+    <div class="empty-state"><h3>No matching discrepancies</h3><p>Nothing matched your current filter or clerk selection.</p></div>
+  {% endfor %}
+</section>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;gap:12px;flex-wrap:wrap;">
+  <span style="color:var(--muted);font-size:13px;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} item{{ page_obj.paginator.count|pluralize }})</span>
+  <div style="display:flex;gap:8px;">
+    {% if page_obj.has_previous %}<a class="button" href="?filter={{ issue_type }}&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}&page={{ page_obj.previous_page_number }}">← Previous</a>{% endif %}
+    {% if page_obj.has_next %}<a class="button" href="?filter={{ issue_type }}&clerk={{ selected_clerk|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}&page={{ page_obj.next_page_number }}">Next →</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<script>
+(() => {
+  document.querySelectorAll(".issue-resolve-form").forEach((form) => {
+    const modeSelect = form.querySelector(".js-issue-mode");
+    if (!modeSelect) return;
+    const sync = () => {
+      const packs = modeSelect.value === "packs";
+      form.querySelectorAll(".js-unit-field").forEach((el) => {
+        el.hidden = packs;
+        el.querySelectorAll("input").forEach((inp) => { inp.disabled = packs; });
+      });
+      form.querySelectorAll(".js-pack-field").forEach((el) => {
+        el.hidden = !packs;
+        el.querySelectorAll("input").forEach((inp) => { inp.disabled = !packs; });
+      });
+    };
+    modeSelect.addEventListener("change", sync);
+    sync();
+  });
+})();
+</script>
+{% endblock %}

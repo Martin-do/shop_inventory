@@ -153,3 +153,25 @@ class GranularStocktakeEntryTests(TestCase):
                 f'value="{permission.pk}" data-code="{permission.codename}" checked',
                 html=False,
             )
+
+    def test_counter_with_legacy_admin_profile_cannot_see_or_run_review_apply_cancel(self):
+        self.session.status = StocktakeSession.STATUS_REVIEW
+        self.session.save(update_fields=["status"])
+        product = Product.objects.create(name="Sugar", barcode="SUG-1", selling_price="250.00")
+        StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=product,
+            good_quantity=5, approved_good_quantity=5, counted_by=self.counter,
+        )
+        # self.counter has UserProfile.role == ROLE_ADMIN but only counter permissions
+        response = self.client.get(reverse("stocktake_detail", args=[self.session.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Apply opening inventory")
+        self.assertNotContains(response, "Approve all priced counts")
+        self.assertNotContains(response, "Cancel stocktake")
+
+        approve_res = self.client.post(reverse("stocktake_approve_all", args=[self.session.pk]))
+        self.assertIn(approve_res.status_code, [302, 403])
+        cancel_res = self.client.post(reverse("stocktake_cancel", args=[self.session.pk]), {"reason": "Not allowed"})
+        self.assertIn(cancel_res.status_code, [302, 403])
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, StocktakeSession.STATUS_REVIEW)
