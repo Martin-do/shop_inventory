@@ -671,6 +671,19 @@ button.primary:hover {
   border-color: var(--danger);
 }
 
+.button:disabled,
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.button.primary:disabled:hover,
+button.primary:disabled:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .link-button {
   background: none;
   border: 0;

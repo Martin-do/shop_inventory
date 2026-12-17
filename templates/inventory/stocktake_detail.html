@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static humanize %}
 {% block title %}{{ session.name }}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/stocktake.css' %}?v=20260804-1">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/stocktake.css' %}?v=20261217-1">{% endblock %}
 {% block page_class %}page-stocktake{% endblock %}
 {% block content %}
 {% include "inventory/_price_gate_banner.html" %}
@@ -34,6 +34,14 @@
   </div>
   {% endif %}
 </section>
+
+{% if session.status == 'review' and unresolved_count and can_apply %}
+<div class="panel" style="margin-top: 14px; padding: 12px 16px; border-color: var(--line-strong); font-size: 14px;">
+  <strong>Not applied to live stock yet.</strong>
+  {{ approved_ready_count|intcomma }} count{{ approved_ready_count|pluralize }} approved and priced, {{ unresolved_count|intcomma }} remaining unresolved.
+  Live stock and the Dashboard will update once you either resolve those remaining items and click <strong>Apply opening inventory</strong>, or click <strong>Move {{ unresolved_count }} unresolved to follow-up &amp; apply {{ approved_ready_count }} valid</strong>.
+</div>
+{% endif %}
 
 <section class="stocktake-metrics" aria-label="Stocktake summary">
   <article><span class="metric-label">Zones</span><strong>{{ zones|length }}</strong><small>Physical counting areas</small></article>
