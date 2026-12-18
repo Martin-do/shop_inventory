@@ -62,7 +62,10 @@
 <div class="pe" id="pe">
   <div class="pe-top">
     <h1>Enter prices</h1>
-    <span class="pe-progress" id="pe-progress" aria-live="polite"></span>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <a class="button" href="{% url 'price_review' %}" style="min-height:auto;padding:6px 12px;font-size:13px;">Daily price review</a>
+      <span class="pe-progress" id="pe-progress" aria-live="polite"></span>
+    </div>
   </div>
   <div class="pe-bar" aria-hidden="true"><span id="pe-bar"></span></div>
   {% if scope == "all" %}<p class="pe-hint">Showing every unpriced product. <a href="{% url 'price_entry' %}">Only stock awaiting approval</a></p>

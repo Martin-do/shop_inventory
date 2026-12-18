@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Daily Price Review{% endblock %}
+{% block content %}
+<section class="heading">
+  <div>
+    <h1>Daily Price Review</h1>
+    <p style="margin:4px 0 0;font-size:13px;color:var(--muted);">Quickly verify and update live unit prices, pack sizes, and pack prices.</p>
+  </div>
+  <a class="button" href="{% url 'price_entry' %}">Enter unpriced queue</a>
+</section>
+
+<section class="panel" style="padding:14px 16px;margin-bottom:16px;display:grid;gap:12px;">
+  <div style="display:flex;flex-wrap:wrap;gap:6px;">
+    <a class="button {% if filter_name == 'check' %}primary{% endif %}" href="?filter=check{% if q %}&q={{ q|urlencode }}{% endif %}">Needs check ({{ counts.check }})</a>
+    <a class="button {% if filter_name == 'packs' %}primary{% endif %}" href="?filter=packs{% if q %}&q={{ q|urlencode }}{% endif %}">Pack items ({{ counts.packs }})</a>
+    <a class="button {% if filter_name == 'recent' %}primary{% endif %}" href="?filter=recent{% if q %}&q={{ q|urlencode }}{% endif %}">Recently updated</a>
+    <a class="button {% if filter_name == 'all' %}primary{% endif %}" href="?filter=all{% if q %}&q={{ q|urlencode }}{% endif %}">All active ({{ counts.all }})</a>
+  </div>
+  <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <input type="hidden" name="filter" value="{{ filter_name }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search product name, barcode, or variant..." style="flex:1;min-width:220px;">
+    <button class="button" type="submit">Search</button>
+    {% if q %}<a class="button" href="?filter={{ filter_name }}">Clear</a>{% endif %}
+  </form>
+</section>
+
+<section class="panel" style="padding:0;overflow-x:auto;">
+  <table>
+    <thead>
+      <tr>
+        <th style="padding-left:20px;">Product</th>
+        <th>Unit price (₦)</th>
+        <th>Units / pack</th>
+        <th>Pack price (₦)</th>
+        <th>Flags</th>
+        <th style="padding-right:20px;">Save</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% with p=row.product %}
+      <tr data-product-id="{{ p.pk }}">
+        <td style="padding-left:20px;">
+          <strong>{{ p.name }}</strong>{% if p.variant %} <span style="color:var(--muted);">({{ p.variant }})</span>{% endif %}
+          <br><small style="color:var(--muted);">{% if p.barcode|slice:":7" == "MANUAL-" %}No barcode{% else %}{{ p.barcode }}{% endif %} · Stock: {{ p.stock_on_hand }}</small>
+        </td>
+        <td><input type="number" step="0.01" min="0" class="js-unit" value="{{ p.selling_price }}" style="width:110px;"></td>
+        <td><input type="number" min="2" class="js-upp" value="{{ p.units_per_pack|default:'' }}" placeholder="—" style="width:80px;"></td>
+        <td>
+          <input type="number" step="0.01" min="0" class="js-pack" value="{% if p.pack_selling_price != None %}{{ p.pack_selling_price }}{% endif %}" placeholder="{% if row.default_pack_price %}Auto: {{ row.default_pack_price }}{% else %}Optional{% endif %}" style="width:120px;">
+        </td>
+        <td>
+          {% for sev, label in row.flags %}
+            <span class="badge {% if sev == 'danger' %}badge-low{% endif %}">{{ label }}</span>
+          {% empty %}
+            <span style="color:var(--muted);font-size:12px;">OK</span>
+          {% endfor %}
+          <div class="js-msg" style="font-size:12px;margin-top:4px;"></div>
+        </td>
+        <td style="padding-right:20px;">
+          <button type="button" class="button primary js-save-row" style="min-height:36px;padding:6px 12px;">Save</button>
+        </td>
+      </tr>
+      {% endwith %}
+      {% empty %}
+      <tr><td colspan="6" style="padding:24px 20px;color:var(--muted);">No products match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px;flex-wrap:wrap;">
+  <span style="color:var(--muted);font-size:13px;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} product{{ page_obj.paginator.count|pluralize }})</span>
+  <div style="display:flex;gap:8px;">
+    {% if page_obj.has_previous %}<a class="button" href="?filter={{ filter_name }}{% if q %}&q={{ q|urlencode }}{% endif %}&page={{ page_obj.previous_page_number }}">← Previous</a>{% endif %}
+    {% if page_obj.has_next %}<a class="button" href="?filter={{ filter_name }}{% if q %}&q={{ q|urlencode }}{% endif %}&page={{ page_obj.next_page_number }}">Next →</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<script>
+(() => {
+  const csrf = "{{ csrf_token }}";
+  const saveUrl = "{% url 'price_entry_save' %}";
+  document.querySelectorAll(".js-save-row").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const tr = btn.closest("tr");
+      const msg = tr.querySelector(".js-msg");
+      const fd = new FormData();
+      fd.append("csrfmiddlewaretoken", csrf);
+      fd.append("product_id", tr.dataset.productId);
+      fd.append("selling_price", tr.querySelector(".js-unit").value);
+      fd.append("units_per_pack", tr.querySelector(".js-upp").value);
+      fd.append("pack_selling_price", tr.querySelector(".js-pack").value);
+      fd.append("confirm", "1");
+
+      btn.disabled = true;
+      msg.textContent = "Saving...";
+      msg.style.color = "var(--muted)";
+      try {
+        const res = await fetch(saveUrl, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = data.error || "Could not save.";
+          msg.style.color = "var(--danger)";
+        } else {
+          msg.textContent = "Saved";
+          msg.style.color = "var(--accent)";
+        }
+      } catch (e) {
+        msg.textContent = "Network error.";
+        msg.style.color = "var(--danger)";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -229,3 +229,42 @@ class PackSizePrefillTests(TestCase):
         res = self.client.get(reverse("price_entry"))
         self.assertEqual(res.context["return_url"], reverse("stocktake_detail", args=[session.pk]))
         self.assertIn("First", res.context["return_label"])
+
+
+class PriceReviewAndPosScanTests(TestCase):
+    def setUp(self):
+        self.pricer = User.objects.create_user("rev-pricer", password="pw")
+        grant(self.pricer, "change_selling_price", "view_products")
+        self.pricer = User.objects.get(pk=self.pricer.pk)
+        self.viewer = User.objects.create_user("rev-viewer", password="pw")
+        grant(self.viewer, "view_products")
+        self.viewer = User.objects.get(pk=self.viewer.pk)
+
+    def test_price_review_requires_permission_and_filters_flagged_items(self):
+        unpriced = Product.objects.create(name="Unpriced Med", barcode="PR-1", selling_price=0)
+        low_pack = Product.objects.create(
+            name="Low Pack Med", barcode="PR-2", selling_price="900.00", units_per_pack=2, pack_selling_price="500.00"
+        )
+        ok_pack = Product.objects.create(
+            name="OK Pack Med", barcode="PR-3", selling_price="500.00", units_per_pack=2, pack_selling_price="1000.00"
+        )
+
+        self.client.force_login(self.viewer)
+        self.assertNotEqual(self.client.get(reverse("price_review")).status_code, 200)
+
+        self.client.force_login(self.pricer)
+        res = self.client.get(reverse("price_review"))
+        self.assertEqual(res.status_code, 200)
+        ids = [r["product"].pk for r in res.context["rows"]]
+        self.assertIn(unpriced.pk, ids)
+        self.assertIn(low_pack.pk, ids)
+        self.assertNotIn(ok_pack.pk, ids)
+
+        packs_res = self.client.get(reverse("price_review"), {"filter": "packs", "q": "OK Pack"})
+        self.assertEqual([r["product"].pk for r in packs_res.context["rows"]], [ok_pack.pk])
+
+    def test_pos_clears_suggestions_on_scan(self):
+        import pathlib
+        html = (pathlib.Path(__file__).resolve().parent.parent / "templates/inventory/pos.html").read_text(encoding="utf-8")
+        self.assertIn("clearSearchSuggestions", html)
+        self.assertIn("suggestionRequestSeq", html)

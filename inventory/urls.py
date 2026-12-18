@@ -15,6 +15,7 @@ urlpatterns = [
     path("products/prices/next/", price_entry_views.price_entry_next, name="price_entry_next"),
     path("products/prices/save/", price_entry_views.price_entry_save, name="price_entry_save"),
     path("products/prices/search/", price_entry_views.price_entry_search, name="price_entry_search"),
+    path("products/prices/review/", price_entry_views.price_review, name="price_review"),
     path("stock/receive/", receipt_views.receipt_list, name="receive_stock"),
     path("stock/receipts/new/", receipt_views.receipt_create, name="stock_receipt_create"),
     path("stock/receipts/<int:receipt_id>/", receipt_views.receipt_detail, name="stock_receipt_detail"),

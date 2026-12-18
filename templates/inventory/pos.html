@@ -425,6 +425,13 @@
     return document.getElementById("pos-sale-unit")?.value || "unit";
   }
 
+  function clearSearchSuggestions() {
+    clearTimeout(debounceTimeout);
+    suggestionRequestSeq++;
+    suggestionsDiv.innerHTML = "";
+    suggestionsDiv.style.display = "none";
+  }
+
   function handleScanAdd() {
     const input = document.getElementById("barcode-input");
     const qtyInput = document.getElementById("pos-quantity-input");
@@ -432,6 +439,7 @@
     const qty = parseInt(qtyInput.value) || 1;
     const saleUnit = selectedSaleUnit();
     if (!barcode) return;
+    clearSearchSuggestions();
 
     let product = productCatalog.find(p => p.barcode === barcode);
     if (!product) {
@@ -444,6 +452,7 @@
             if (addToCartFromObj(exact, qty, saleUnit)) {
               input.value = "";
               qtyInput.value = "1";
+              clearSearchSuggestions();
             }
           });
         return;
@@ -455,7 +464,7 @@
     if (addToCartFromObj(product, qty, saleUnit)) {
       input.value = "";
       qtyInput.value = "1";
-      document.getElementById("search-suggestions").style.display = "none";
+      clearSearchSuggestions();
     }
   }
 
@@ -738,24 +747,31 @@
   const barcodeInput = document.getElementById("barcode-input");
   const suggestionsDiv = document.getElementById("search-suggestions");
   let debounceTimeout = null;
+  let suggestionRequestSeq = 0;
 
   barcodeInput.addEventListener("input", () => {
     clearTimeout(debounceTimeout);
+    const reqSeq = ++suggestionRequestSeq;
     const query = barcodeInput.value.trim().toLowerCase();
 
     if (query.length < 2) {
+      suggestionsDiv.innerHTML = "";
       suggestionsDiv.style.display = "none";
       return;
     }
 
     debounceTimeout = setTimeout(() => {
+      if (reqSeq !== suggestionRequestSeq || barcodeInput.value.trim().length < 2) return;
       let matches = productCatalog.filter(p => p.name.toLowerCase().includes(query) || p.barcode.includes(query)).slice(0, 10);
       
       if (matches.length === 0 && navigator.onLine) {
         // Fallback search API
         fetch(`/api/products/search/?q=${encodeURIComponent(query)}`)
           .then(res => res.json())
-          .then(data => renderSuggestions(data.results || []));
+          .then(data => {
+            if (reqSeq !== suggestionRequestSeq || barcodeInput.value.trim().length < 2) return;
+            renderSuggestions(data.results || []);
+          });
       } else {
         renderSuggestions(matches);
       }
@@ -791,10 +807,13 @@
       `;
 
       row.addEventListener("click", () => {
-        const qty = parseInt(document.getElementById("pos-quantity-input").value) || 1;
+        const qtyInput = document.getElementById("pos-quantity-input");
+        const qty = parseInt(qtyInput.value) || 1;
         if (addToCartFromObj(product, qty, selectedSaleUnit())) {
           barcodeInput.value = "";
-          suggestionsDiv.style.display = "none";
+          qtyInput.value = "1";
+          clearSearchSuggestions();
+          barcodeInput.focus();
         }
       });
 

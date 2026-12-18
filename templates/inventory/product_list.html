@@ -4,7 +4,11 @@
 {% block content %}
 <section class="heading">
   <h1>Products</h1>
-  <a class="button primary" href="{% url 'product_create' %}">Add Product</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if perms.inventory.change_selling_price %}<a class="button" href="{% url 'price_review' %}">Price review</a>{% endif %}
+    {% if perms.inventory.receive_stock %}<a class="button" href="{% url 'receive_stock' %}">Receive stock</a>{% endif %}
+    <a class="button primary" href="{% url 'product_create' %}">Add Product</a>
+  </div>
 </section>
 
 <form class="search" method="get" data-live-search data-live-target="#product-search-results">

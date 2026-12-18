@@ -9,8 +9,9 @@ from decimal import Decimal, InvalidOperation
 
 from datetime import timedelta
 
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -297,4 +298,81 @@ def price_entry_save(request):
         "product": _serialize(product, request.user),
         "history": history[0] if history else None,
         "remaining": _missing_queryset("all" if request.POST.get("scope") == "all" else "pending").count(),
+    })
+
+
+def _price_flags(product):
+    flags = []
+    if product.selling_price == 0:
+        flags.append(("danger", "Needs unit price"))
+    upp = product.units_per_pack
+    if upp and upp >= 2:
+        if product.pack_selling_price is not None:
+            if product.pack_selling_price < product.selling_price or product.pack_selling_price < (
+                product.selling_price * Decimal(upp) * Decimal("0.70")
+            ):
+                flags.append(("danger", "Pack price too low"))
+        elif product.selling_price > 0 and (product.selling_price * Decimal(upp)) >= Decimal("15000"):
+            flags.append(("warn", "Verify unit vs pack price"))
+    return flags
+
+
+@permission_required("change_selling_price")
+def price_review(request):
+    filter_name = request.GET.get("filter", "check").strip().lower()
+    if filter_name not in {"check", "packs", "recent", "all"}:
+        filter_name = "check"
+    q = request.GET.get("q", "").strip()
+
+    base = Product.objects.filter(is_active=True).select_related("category").with_stock()
+    if q:
+        base = base.filter(Q(name__icontains=q) | Q(barcode__icontains=q) | Q(variant__icontains=q))
+
+    flagged_q = (
+        Q(selling_price=0)
+        | (
+            Q(units_per_pack__gte=2, pack_selling_price__isnull=False)
+            & (
+                Q(pack_selling_price__lt=F("selling_price"))
+                | Q(pack_selling_price__lt=F("selling_price") * F("units_per_pack") * Decimal("0.70"))
+            )
+        )
+        | Q(
+            units_per_pack__gte=2,
+            pack_selling_price__isnull=True,
+            selling_price__gt=0,
+        ) & Q(selling_price__gte=Decimal("15000") / F("units_per_pack"))
+    )
+
+    counts = {
+        "check": base.filter(flagged_q).count(),
+        "packs": base.filter(units_per_pack__gte=2).count(),
+        "recent": base.count(),
+        "all": base.count(),
+    }
+
+    if filter_name == "check":
+        qs = base.filter(flagged_q).order_by("selling_price", "name")
+    elif filter_name == "packs":
+        qs = base.filter(units_per_pack__gte=2).order_by("name")
+    elif filter_name == "recent":
+        qs = base.order_by("-updated_at", "name")
+    else:
+        qs = base.order_by("name")
+
+    page_obj = Paginator(qs, 50).get_page(request.GET.get("page"))
+    rows = []
+    for p in page_obj:
+        rows.append({
+            "product": p,
+            "flags": _price_flags(p),
+            "default_pack_price": (p.selling_price * p.units_per_pack) if (p.units_per_pack and p.selling_price > 0) else None,
+        })
+
+    return render(request, "inventory/price_review.html", {
+        "page_obj": page_obj,
+        "rows": rows,
+        "filter_name": filter_name,
+        "q": q,
+        "counts": counts,
     })
