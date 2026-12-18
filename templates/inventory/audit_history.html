@@ -10,50 +10,54 @@
 </section>
 
 <form method="get" class="panel audit-filters" data-live-search data-live-target="#audit-search-results">
-  <label class="audit-filter-search">
-    Search
-    <input name="q" value="{{ query }}" placeholder="Product, receipt #, staff, or note" autocomplete="off">
-  </label>
-  <label>
-    Action
-    <select name="action">
-      <option value="">All actions</option>
-      {% for value, label in actions %}
-        <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>
-    Staff
-    <input name="actor" value="{{ selected_actor }}" placeholder="Any staff" list="audit-staff-list" autocomplete="off">
-    <datalist id="audit-staff-list">
-      {% for name in staff_names %}
-        <option value="{{ name }}"></option>
-      {% endfor %}
-    </datalist>
-  </label>
-  <label>
-    Record Type
-    <select name="object_type">
-      <option value="">All records</option>
-      {% for value, label in object_type_choices %}
-        <option value="{{ value }}" {% if selected_object_type == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>
-    From
-    <input type="date" name="date_from" value="{{ date_from }}">
-  </label>
-  <label>
-    To
-    <input type="date" name="date_to" value="{{ date_to }}">
-  </label>
-  <div class="audit-filter-actions">
-    <button class="button primary" type="submit">Filter</button>
-    {% if has_filters %}
-      <a class="button" href="{% url 'audit_history' %}">Reset</a>
-    {% endif %}
+  <div class="audit-filters-row">
+    <label class="audit-filter-search">
+      Search
+      <input name="q" value="{{ query }}" placeholder="Product, receipt #, staff, or note" autocomplete="off">
+    </label>
+    <label>
+      Action
+      <select name="action">
+        <option value="">All actions</option>
+        {% for value, label in actions %}
+          <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Record Type
+      <select name="object_type">
+        <option value="">All records</option>
+        {% for value, label in object_type_choices %}
+          <option value="{{ value }}" {% if selected_object_type == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="audit-filter-actions">
+      <button class="button primary" type="submit">Filter</button>
+      {% if has_filters %}
+        <a class="button" href="{% url 'audit_history' %}">Reset</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="audit-filters-row-secondary">
+    <label>
+      Staff
+      <input name="actor" value="{{ selected_actor }}" placeholder="Any staff" list="audit-staff-list" autocomplete="off">
+      <datalist id="audit-staff-list">
+        {% for name in staff_names %}
+          <option value="{{ name }}"></option>
+        {% endfor %}
+      </datalist>
+    </label>
+    <label>
+      From
+      <input type="date" name="date_from" value="{{ date_from }}">
+    </label>
+    <label>
+      To
+      <input type="date" name="date_to" value="{{ date_to }}">
+    </label>
   </div>
 </form>
 

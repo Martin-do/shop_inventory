@@ -1367,10 +1367,23 @@ label {
 
 .audit-filters {
   display: grid;
-  grid-template-columns: minmax(210px, 2fr) minmax(130px, 1fr) minmax(140px, 1fr) minmax(140px, 1fr) minmax(135px, 1fr) minmax(135px, 1fr) auto;
-  gap: 12px;
-  align-items: end;
+  gap: 10px;
+  padding: 16px 18px;
   margin-bottom: 16px;
+}
+
+.audit-filters-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.audit-filters-row-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
 }
 
 .audit-filters label {
@@ -1378,8 +1391,16 @@ label {
   font-size: 12.5px;
 }
 
-.audit-filters [data-live-search-status] {
-  grid-column: 1 / -1;
+.audit-filters input,
+.audit-filters select {
+  min-height: 38px;
+  padding: 7px 10px;
+  font-size: 13.5px;
+}
+
+.audit-filters .button {
+  min-height: 38px;
+  padding: 8px 14px;
 }
 
 .audit-filter-actions {
@@ -1425,7 +1446,7 @@ label {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  padding: 16px 20px;
+  padding: 12px 18px;
   transition: background-color .12s ease;
 }
 
@@ -1854,8 +1875,8 @@ label {
 }
 
 @media (max-width: 1080px) {
-  .audit-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .audit-filters-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .audit-filter-search {
@@ -1868,7 +1889,8 @@ label {
 }
 
 @media (max-width: 760px) {
-  .audit-filters,
+  .audit-filters-row,
+  .audit-filters-row-secondary,
   .audit-meta-grid,
   .audit-tech-meta,
   .audit-tech-json-grid {

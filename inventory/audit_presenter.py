@@ -533,6 +533,21 @@ def _build_headline_and_subtitle(log, badge, object_type_label, lookup):
         subtitle = f"Cashier: {cashier}" if cashier and cashier != (log.actor_name or "") else ""
         return headline, subtitle
 
+    if log.object_type == "inventory.stockreceipt":
+        label = (log.object_label or "").strip()
+        if label:
+            headline = label if label.lower().startswith("stock receipt") else f"Stock Receipt {label}"
+        else:
+            headline = f"Stock Receipt #{log.object_id}" if log.object_id else (log.summary or "Stock Receipt")
+        supplier = (data.get("supplier") or "").strip()
+        notes = (data.get("notes") or "").strip()
+        subtitle_parts = []
+        if supplier:
+            subtitle_parts.append(f"Supplier: {supplier}")
+        if notes:
+            subtitle_parts.append(notes)
+        return headline, " · ".join(subtitle_parts)
+
     if log.action in ("login", "logout"):
         return log.summary, ""
 
@@ -645,6 +660,17 @@ def _build_highlights(log, changes, lookup):
 
     if log.object_type == "inventory.product" and data:
         for key in ("selling_price", "barcode", "category"):
+            val = data.get(key)
+            if val not in (None, ""):
+                chips.append({
+                    "label": friendly_field_label(key),
+                    "value": format_field_value(key, val, log.object_type, lookup),
+                    "is_diff": False,
+                })
+        return chips[:3]
+
+    if log.object_type == "inventory.stockreceipt" and data:
+        for key in ("status", "supplier", "invoice_reference"):
             val = data.get(key)
             if val not in (None, ""):
                 chips.append({
