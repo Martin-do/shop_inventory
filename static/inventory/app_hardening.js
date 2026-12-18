@@ -66,22 +66,39 @@
     if (!barcodeInput) return;
 
     let scanLocked = false;
+    let lastAddedBarcode = "";
+    let lastAddedAt = 0;
     const originalAdd = window.addToCartFromObj;
     if (typeof originalAdd === "function") {
       window.addToCartFromObj = function(product, qty, saleUnit) {
         if (scanLocked) return false;
+        const code = cleanText(product?.barcode);
+        const now = Date.now();
+        if (code && code === lastAddedBarcode && (now - lastAddedAt) < 1200) {
+          barcodeInput.value = "";
+          if (typeof window.clearSearchSuggestions === "function") {
+            window.clearSearchSuggestions();
+          }
+          showToast(`Duplicate scan ignored for ${cleanText(product?.name) || code}. Use + to add more.`, "info");
+          return false;
+        }
         scanLocked = true;
         const safeProduct = {
           ...product,
           name: cleanText(product?.name),
           variant: cleanText(product?.variant),
-          barcode: cleanText(product?.barcode),
+          barcode: code,
           image_url: /^(https?:\/\/|\/(?!\/))/i.test(String(product?.image_url || "")) ? product.image_url : null
         };
         try {
-          return originalAdd(safeProduct, qty, saleUnit);
+          const added = originalAdd(safeProduct, qty, saleUnit);
+          if (added) {
+            lastAddedBarcode = code;
+            lastAddedAt = Date.now();
+          }
+          return added;
         } finally {
-          window.setTimeout(() => { scanLocked = false; }, 350);
+          window.setTimeout(() => { scanLocked = false; }, 150);
         }
       };
     }

@@ -270,4 +270,5 @@ class PriceReviewAndPosScanTests(TestCase):
         self.assertIn("clearSearchSuggestions", html)
         self.assertIn("suggestionRequestSeq", html)
         hardening = (root / "static/inventory/app_hardening.js").read_text(encoding="utf-8")
-        self.assertIn("return originalAdd(safeProduct, qty, saleUnit);", hardening)
+        self.assertIn("return added;", hardening)
+        self.assertIn("lastAddedBarcode", hardening)
