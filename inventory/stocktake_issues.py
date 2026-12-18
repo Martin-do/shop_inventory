@@ -264,6 +264,8 @@ def analyze_session_issues(session):
             and p.selling_price > 0
             and p.pack_selling_price is None
             and (p.selling_price * Decimal(upp)) >= Decimal("15000")
+            and c.status != StocktakeCount.STATUS_APPROVED
+            and not (c.note or "").startswith("Resolved by ")
         ):
             issues.append({
                 "code": "pack_price_high",
@@ -701,7 +703,7 @@ def stocktake_resolve_issue(request, count_id):
         count.recount_quantity = new_qty
     count.status = StocktakeCount.STATUS_COUNTED
     new_note = (request.POST.get("note") or "").strip()[:240]
-    count.note = new_note if new_note else (f"Resolved by {request.user.username}" if was_recount else "")
+    count.note = new_note or f"Resolved by {request.user.username}"
     count.save()
 
     _event(

@@ -279,3 +279,26 @@ class StocktakeIssuesWorkflowTests(TestCase):
         self.assertEqual(c_flagged.session_id, follow_up.pk)
         self.assertEqual(c_flagged.status, StocktakeCount.STATUS_RECOUNT)
         self.assertEqual(c_flagged.note, "Check pack")
+
+    def test_resolving_pack_price_high_clears_it_from_issues_queue(self):
+        andrews = Product.objects.create(
+            name="Andrews liver salt", barcode="6161105660286", selling_price="400.00", units_per_pack=50
+        )
+        c = StocktakeCount.objects.create(
+            session=self.session, zone=self.zone, product=andrews, good_quantity=7,
+            count_entry_mode="packs", pack_count_entered=0, loose_units_entered=7, units_per_pack_snapshot=50,
+            counted_by=self.jaden,
+        )
+        self.assertEqual(analyze_session_issues(self.session)["total_issues"], 1)
+
+        self.client.force_login(self.jaden)
+        self.client.post(reverse("stocktake_resolve_issue", args=[c.pk]), {
+            "action": "resolve",
+            "count_entry_mode": "packs",
+            "units_per_pack": "50",
+            "pack_count": "0",
+            "loose_units": "7",
+        })
+        c.refresh_from_db()
+        self.assertEqual(c.note, "Resolved by Jaden")
+        self.assertEqual(analyze_session_issues(self.session)["total_issues"], 0)
