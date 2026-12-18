@@ -1,22 +1,79 @@
 {% extends "base.html" %}
-{% block title %}Stock Receipts{% endblock %}
+{% block title %}Stock Receipts &amp; Suppliers{% endblock %}
 {% block content %}
 <section class="heading">
   <div>
     <h1>Stock Receipts</h1>
-    <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Record supplier deliveries, submit them for review, then apply approved quantities to live stock.</p>
+    <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Pick a saved supplier whenever a delivery arrives, enter the products, then review and apply to update live stock.</p>
   </div>
-  <a class="button primary" href="{% url 'stock_receipt_create' %}">New Receipt</a>
+  <a class="button" href="{% url 'stock_receipt_create' %}">Custom Receipt</a>
+</section>
+
+<section class="panel" style="margin-bottom:20px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0;font-size:17px;">Suppliers</h2>
+      <p style="margin:2px 0 0;color:var(--muted);font-size:13px;">Suppliers stay saved here. Click <strong>Receive stock</strong> on a supplier whenever new goods arrive.</p>
+    </div>
+    <details>
+      <summary class="button primary" style="cursor:pointer;">+ Add Supplier</summary>
+      <form method="post" action="{% url 'stock_supplier_create' %}" class="panel form" style="margin-top:10px;min-width:280px;">
+        {% csrf_token %}
+        <label>Supplier name<input name="name" required placeholder="e.g. Fidson Healthcare"></label>
+        <label>Phone <span style="color:var(--muted);">(optional)</span><input name="phone" placeholder="e.g. 080..."></label>
+        <label>Notes <span style="color:var(--muted);">(optional)</span><input name="notes" placeholder="e.g. Delivery days, contact"></label>
+        <button class="button primary" type="submit">Save Supplier</button>
+      </form>
+    </details>
+  </div>
+
+  {% if suppliers %}
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;">
+    {% for sup in suppliers %}
+    <article style="padding:14px;border:1px solid var(--line);border-radius:12px;background:#fcfdfc;display:flex;flex-direction:column;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div>
+          <a href="{% url 'stock_supplier_detail' sup.pk %}" style="font-weight:700;font-size:15px;">{{ sup.name }}</a>
+          {% if sup.phone %}<div style="font-size:12px;color:var(--muted);">{{ sup.phone }}</div>{% endif %}
+        </div>
+        <span class="badge">{{ sup.receipt_count }} deliver{{ sup.receipt_count|pluralize:"y,ies" }}</span>
+      </div>
+      <div style="font-size:12px;color:var(--muted);">
+        {% if sup.last_receipt_at %}Last delivery: {{ sup.last_receipt_at|date:"M j, Y" }}{% else %}No deliveries recorded yet{% endif %}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px;">
+        <form method="post" action="{% url 'stock_supplier_receive' sup.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <button class="button primary" type="submit" style="min-height:36px;padding:6px 12px;">Receive stock</button>
+        </form>
+        {% if sup.open_draft %}
+          <a class="button" href="{% url 'stock_receipt_detail' sup.open_draft.pk %}" style="min-height:36px;padding:6px 12px;">Resume draft</a>
+        {% endif %}
+        <a class="button" href="{% url 'stock_supplier_detail' sup.pk %}" style="min-height:36px;padding:6px 12px;">History</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p style="margin:0;color:var(--muted);font-size:13px;">No suppliers saved yet. Click <strong>+ Add Supplier</strong> above to add your regular suppliers.</p>
+  {% endif %}
 </section>
 
 <section class="panel" style="padding:0;overflow-x:auto;">
+  <h2 style="font-size:15px;padding:16px 20px 6px;margin:0;">Recent Stock Receipts</h2>
   <table>
-    <thead><tr><th style="padding-left:20px;">Reference</th><th>Supplier</th><th>Status</th><th>Lines</th><th>Created by</th><th>Created</th><th style="padding-right:20px;"></th></tr></thead>
+    <thead><tr><th style="padding-left:20px;">Reference</th><th>Supplier</th><th>Status</th><th>Lines</th><th>Created by</th><th>Date</th><th style="padding-right:20px;"></th></tr></thead>
     <tbody>
       {% for receipt in receipts %}
       <tr>
         <td style="padding-left:20px;"><strong>{{ receipt.reference }}</strong>{% if receipt.invoice_reference %}<br><small>Invoice: {{ receipt.invoice_reference }}</small>{% endif %}</td>
-        <td>{{ receipt.supplier|default:"-" }}</td>
+        <td>
+          {% if receipt.supplier_record %}
+            <a href="{% url 'stock_supplier_detail' receipt.supplier_record_id %}">{{ receipt.supplier_record.name }}</a>
+          {% else %}
+            {{ receipt.supplier|default:"-" }}
+          {% endif %}
+        </td>
         <td>
           {% if receipt.status == "applied" %}<span class="badge badge-ok">{{ receipt.get_status_display }}</span>
           {% elif receipt.status == "submitted" %}<span class="badge badge-low">{{ receipt.get_status_display }}</span>

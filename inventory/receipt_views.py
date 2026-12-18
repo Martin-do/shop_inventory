@@ -3,13 +3,14 @@ from uuid import uuid4
 
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Count, Max
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .access_control import has_access, permission_required
 from .pricing_gate import price_block_message, unpriced_in_receipt
-from .models import Category, Product, StockMovement, StockReceipt, StockReceiptLine
+from .models import Category, Product, StockMovement, StockReceipt, StockReceiptLine, Supplier
 from .stocktake_models import StocktakeSession
 
 
@@ -74,24 +75,140 @@ def _parse_receipt_quantity(post_data, units_per_pack):
     }, None
 
 
+def _get_or_create_supplier(name, phone="", notes=""):
+    clean_name = (name or "").strip()
+    if not clean_name:
+        return None
+    supplier = Supplier.objects.filter(name__iexact=clean_name).first()
+    if supplier:
+        changed = False
+        if not supplier.is_active:
+            supplier.is_active = True
+            changed = True
+        if phone and not supplier.phone:
+            supplier.phone = phone
+            changed = True
+        if notes and not supplier.notes:
+            supplier.notes = notes
+            changed = True
+        if changed:
+            supplier.save()
+        return supplier
+    return Supplier.objects.create(name=clean_name, phone=phone, notes=notes)
+
+
 @permission_required("receive_stock")
 def receipt_list(request):
     receipts = StockReceipt.objects.select_related(
+        "created_by", "submitted_by", "applied_by", "supplier_record"
+    ).prefetch_related("lines")
+    suppliers = list(
+        Supplier.objects.filter(is_active=True).annotate(
+            receipt_count=Count("receipts", distinct=True),
+            last_receipt_at=Max("receipts__created_at"),
+        )
+    )
+    drafts_by_supplier = {}
+    for draft in StockReceipt.objects.filter(
+        status=StockReceipt.STATUS_DRAFT, supplier_record__isnull=False
+    ).order_by("-created_at"):
+        drafts_by_supplier.setdefault(draft.supplier_record_id, draft)
+    for sup in suppliers:
+        sup.open_draft = drafts_by_supplier.get(sup.pk)
+    return render(request, "inventory/receipt_list.html", {
+        "receipts": receipts,
+        "suppliers": suppliers,
+    })
+
+
+@permission_required("receive_stock")
+@require_POST
+def supplier_create(request):
+    name = request.POST.get("name", "").strip()
+    phone = request.POST.get("phone", "").strip()
+    notes = request.POST.get("notes", "").strip()
+    if not name:
+        messages.error(request, "Enter a supplier name.")
+        return redirect("receive_stock")
+    supplier = _get_or_create_supplier(name, phone=phone, notes=notes)
+    messages.success(request, f"Supplier '{supplier.name}' is saved and ready for deliveries.")
+    return redirect("receive_stock")
+
+
+@permission_required("receive_stock")
+def supplier_detail(request, supplier_id):
+    supplier = get_object_or_404(Supplier, pk=supplier_id)
+    if request.method == "POST":
+        new_name = request.POST.get("name", "").strip()
+        if not new_name:
+            messages.error(request, "Supplier name cannot be empty.")
+        elif Supplier.objects.filter(name__iexact=new_name).exclude(pk=supplier.pk).exists():
+            messages.error(request, f"Another supplier named '{new_name}' already exists.")
+        else:
+            old_name = supplier.name
+            supplier.name = new_name
+            supplier.phone = request.POST.get("phone", "").strip()
+            supplier.notes = request.POST.get("notes", "").strip()
+            supplier.save()
+            if old_name != new_name:
+                supplier.receipts.update(supplier=new_name)
+            messages.success(request, f"Supplier '{supplier.name}' updated.")
+        return redirect("stock_supplier_detail", supplier_id=supplier.pk)
+
+    receipts = supplier.receipts.select_related(
         "created_by", "submitted_by", "applied_by"
     ).prefetch_related("lines")
-    return render(request, "inventory/receipt_list.html", {"receipts": receipts})
+    return render(request, "inventory/supplier_detail.html", {
+        "supplier": supplier,
+        "receipts": receipts,
+    })
+
+
+@permission_required("receive_stock")
+@require_POST
+def supplier_receive(request, supplier_id):
+    supplier = get_object_or_404(Supplier, pk=supplier_id)
+    reference = request.POST.get("reference", "").strip()
+    if not reference:
+        reference = f"{supplier.name} — {timezone.localdate().strftime('%d %b %Y')}"[:180]
+    receipt = StockReceipt.objects.create(
+        reference=reference,
+        supplier=supplier.name,
+        supplier_record=supplier,
+        invoice_reference=request.POST.get("invoice_reference", "").strip(),
+        notes=request.POST.get("notes", "").strip(),
+        created_by=request.user,
+    )
+    messages.success(request, f"Started delivery '{receipt.reference}' for {supplier.name}. Add the delivered products below.")
+    return redirect("stock_receipt_detail", receipt_id=receipt.pk)
 
 
 @permission_required("receive_stock")
 def receipt_create(request):
     if request.method == "POST":
         reference = request.POST.get("reference", "").strip()
+        supplier_id = request.POST.get("supplier_id", "").strip()
+        supplier_name = request.POST.get("supplier", "").strip()
+        supplier_obj = None
+        if supplier_id and supplier_id.isdigit():
+            supplier_obj = Supplier.objects.filter(pk=int(supplier_id)).first()
+            if supplier_obj:
+                supplier_name = supplier_obj.name
+        elif supplier_name:
+            supplier_obj = _get_or_create_supplier(supplier_name)
+            if supplier_obj:
+                supplier_name = supplier_obj.name
+
+        if not reference and supplier_name:
+            reference = f"{supplier_name} — {timezone.localdate().strftime('%d %b %Y')}"[:180]
+
         if not reference:
             messages.error(request, "Enter a delivery or receipt reference.")
         else:
             receipt = StockReceipt.objects.create(
                 reference=reference,
-                supplier=request.POST.get("supplier", "").strip(),
+                supplier=supplier_name,
+                supplier_record=supplier_obj,
                 invoice_reference=request.POST.get("invoice_reference", "").strip(),
                 notes=request.POST.get("notes", "").strip(),
                 created_by=request.user,
@@ -99,14 +216,15 @@ def receipt_create(request):
             messages.success(request, "Stock receipt created. Add the products that were delivered.")
             return redirect("stock_receipt_detail", receipt_id=receipt.pk)
 
-    return render(request, "inventory/receipt_create.html")
+    suppliers = Supplier.objects.filter(is_active=True)
+    return render(request, "inventory/receipt_create.html", {"suppliers": suppliers})
 
 
 @permission_required("receive_stock")
 def receipt_detail(request, receipt_id):
     receipt = get_object_or_404(
         StockReceipt.objects.select_related(
-            "created_by", "submitted_by", "applied_by"
+            "created_by", "submitted_by", "applied_by", "supplier_record"
         ),
         pk=receipt_id,
     )

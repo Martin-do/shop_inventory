@@ -7,7 +7,12 @@
     <a href="{% url 'receive_stock' %}" style="font-size:13px;">← Stock receipts</a>
     <h1 style="margin-top:8px;">{{ receipt.reference }}</h1>
     <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
-      {{ receipt.supplier|default:"No supplier recorded" }}
+      {% if receipt.supplier_record %}
+        <a href="{% url 'stock_supplier_detail' receipt.supplier_record_id %}">{{ receipt.supplier_record.name }}</a>
+      {% else %}
+        {{ receipt.supplier|default:"No supplier recorded" }}
+      {% endif %}
+      · Logged {{ receipt.created_at|date:"M j, Y H:i" }}
       {% if receipt.invoice_reference %} · Invoice {{ receipt.invoice_reference }}{% endif %}
     </p>
   </div>

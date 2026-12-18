@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ supplier.name }} — Deliveries{% endblock %}
+{% block content %}
+<section class="heading">
+  <div>
+    <a href="{% url 'receive_stock' %}" style="font-size:13px;">← Stock receipts &amp; suppliers</a>
+    <h1 style="margin-top:8px;">{{ supplier.name }}</h1>
+    <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
+      {% if supplier.phone %}{{ supplier.phone }}{% endif %}
+      {% if supplier.phone and supplier.notes %} · {% endif %}
+      {% if supplier.notes %}{{ supplier.notes }}{% endif %}
+    </p>
+  </div>
+</section>
+
+<section class="panel" style="margin-bottom:18px;">
+  <h2 style="margin-top:0;font-size:16px;">Receive new stock from {{ supplier.name }}</h2>
+  <p style="color:var(--muted);font-size:13px;">Logs today's date automatically and opens a new receipt so you can enter delivered products.</p>
+  <form method="post" action="{% url 'stock_supplier_receive' supplier.pk %}" class="form" style="max-width:760px;">
+    {% csrf_token %}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+      <label>Invoice / waybill number <span style="color:var(--muted);">(optional)</span>
+        <input name="invoice_reference" placeholder="e.g. INV-2041">
+      </label>
+      <label>Custom batch label <span style="color:var(--muted);">(optional)</span>
+        <input name="reference" placeholder="Defaults to {{ supplier.name }} — today's date">
+      </label>
+    </div>
+    <label>Delivery note <span style="color:var(--muted);">(optional)</span>
+      <input name="notes" placeholder="Optional delivery or condition notes">
+    </label>
+    <button class="button primary" type="submit">Start New Delivery &amp; Add Products</button>
+  </form>
+</section>
+
+<section class="panel" style="padding:0;overflow-x:auto;margin-bottom:18px;">
+  <h2 style="font-size:15px;padding:16px 20px 6px;margin:0;">Deliveries from {{ supplier.name }}</h2>
+  <table>
+    <thead><tr><th style="padding-left:20px;">Date</th><th>Reference</th><th>Status</th><th>Lines</th><th>Logged by</th><th>Applied</th><th style="padding-right:20px;"></th></tr></thead>
+    <tbody>
+      {% for receipt in receipts %}
+      <tr>
+        <td style="padding-left:20px;">{{ receipt.created_at|date:"Y-m-d H:i" }}</td>
+        <td><strong>{{ receipt.reference }}</strong>{% if receipt.invoice_reference %}<br><small>Invoice: {{ receipt.invoice_reference }}</small>{% endif %}</td>
+        <td>
+          {% if receipt.status == "applied" %}<span class="badge badge-ok">{{ receipt.get_status_display }}</span>
+          {% elif receipt.status == "submitted" %}<span class="badge badge-low">{{ receipt.get_status_display }}</span>
+          {% else %}<span class="badge">{{ receipt.get_status_display }}</span>{% endif %}
+        </td>
+        <td>{{ receipt.lines.count }}</td>
+        <td>{{ receipt.created_by.username }}</td>
+        <td>{% if receipt.applied_at %}{{ receipt.applied_at|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+        <td style="padding-right:20px;"><a class="button" href="{% url 'stock_receipt_detail' receipt.pk %}">Open</a></td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="7" style="padding:24px 20px;color:var(--muted);">No deliveries logged for this supplier yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<details class="panel" style="padding:14px 16px;">
+  <summary style="cursor:pointer;font-weight:700;">Edit supplier details</summary>
+  <form method="post" class="form" style="max-width:600px;margin-top:12px;">
+    {% csrf_token %}
+    <label>Supplier name<input name="name" value="{{ supplier.name }}" required></label>
+    <label>Phone<input name="phone" value="{{ supplier.phone }}"></label>
+    <label>Notes<textarea name="notes" rows="2">{{ supplier.notes }}</textarea></label>
+    <button class="button" type="submit">Save Changes</button>
+  </form>
+</details>
+{% endblock %}

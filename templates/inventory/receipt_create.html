@@ -2,17 +2,27 @@
 {% block title %}New Stock Receipt{% endblock %}
 {% block content %}
 <section class="heading">
-  <div><h1>New Stock Receipt</h1><p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Create one batch for a supplier delivery. Stock will remain unchanged until the batch is reviewed and applied.</p></div>
+  <div><h1>New Stock Receipt</h1><p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Choose an existing supplier or enter a new one. Stock will remain unchanged until reviewed and applied.</p></div>
   <a class="button" href="{% url 'receive_stock' %}">Back to Receipts</a>
 </section>
 
 <form method="post" class="panel form" style="max-width:760px;">
   {% csrf_token %}
-  <label>Receipt / delivery reference
-    <input name="reference" required placeholder="e.g. Emzor delivery - 25 Sep">
+  {% if suppliers %}
+  <label>Saved supplier
+    <select name="supplier_id">
+      <option value="">— Choose a saved supplier (or type a new one below) —</option>
+      {% for sup in suppliers %}
+        <option value="{{ sup.pk }}">{{ sup.name }}</option>
+      {% endfor %}
+    </select>
   </label>
-  <label>Supplier
-    <input name="supplier" placeholder="Optional supplier name">
+  {% endif %}
+  <label>Or add new supplier name
+    <input name="supplier" placeholder="New supplier name (saved automatically for future deliveries)">
+  </label>
+  <label>Receipt / delivery reference <span style="color:var(--muted);">(optional if supplier chosen)</span>
+    <input name="reference" placeholder="Defaults to Supplier — today's date">
   </label>
   <label>Invoice / waybill reference
     <input name="invoice_reference" placeholder="Optional invoice or waybill number">

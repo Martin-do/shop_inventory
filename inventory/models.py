@@ -145,6 +145,20 @@ class StockMovement(models.Model):
         return f"{self.product} {self.quantity:+d}"
 
 
+class Supplier(models.Model):
+    name = models.CharField(max_length=180, unique=True)
+    phone = models.CharField(max_length=60, blank=True)
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class StockReceipt(models.Model):
     STATUS_DRAFT = "draft"
     STATUS_SUBMITTED = "submitted"
@@ -158,6 +172,7 @@ class StockReceipt(models.Model):
     ]
 
     reference = models.CharField(max_length=180)
+    supplier_record = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, related_name="receipts")
     supplier = models.CharField(max_length=180, blank=True)
     invoice_reference = models.CharField(max_length=120, blank=True)
     notes = models.TextField(blank=True)

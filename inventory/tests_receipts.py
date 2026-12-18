@@ -341,3 +341,81 @@ class StockReceiptBulkApprovalTests(TestCase):
                 action=AuditLog.ACTION_UPDATE,
             ).exists()
         )
+
+
+class PersistentSupplierReceiptTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_superuser("sup-owner", "sup@example.com", "pw")
+        self.clerk = User.objects.create_user("sup-clerk", password="pw")
+        UserProfile.objects.create(user=self.clerk, role=UserProfile.ROLE_STOCK_CLERK)
+        self.product = Product.objects.create(
+            name="Amoxil Syrup", barcode="SUP-P1", selling_price=Decimal("1200.00")
+        )
+
+    def test_create_persistent_supplier_and_start_dated_delivery_in_one_click(self):
+        from .models import Supplier
+        self.client.force_login(self.clerk)
+        res = self.client.post(reverse("stock_supplier_create"), {
+            "name": "Fidson Healthcare",
+            "phone": "08012345678",
+            "notes": "Tuesdays",
+        })
+        self.assertRedirects(res, reverse("receive_stock"))
+        supplier = Supplier.objects.get(name="Fidson Healthcare")
+
+        list_res = self.client.get(reverse("receive_stock"))
+        self.assertContains(list_res, "Fidson Healthcare")
+        self.assertContains(list_res, "Receive stock")
+
+        rec_res = self.client.post(reverse("stock_supplier_receive", args=[supplier.pk]), {
+            "invoice_reference": "INV-99",
+        })
+        receipt = StockReceipt.objects.get(supplier_record=supplier)
+        self.assertRedirects(rec_res, reverse("stock_receipt_detail", args=[receipt.pk]))
+        self.assertEqual(receipt.supplier, "Fidson Healthcare")
+        self.assertEqual(receipt.invoice_reference, "INV-99")
+        self.assertTrue(receipt.reference.startswith("Fidson Healthcare — "))
+
+    def test_supplier_detail_lists_only_its_deliveries_and_allows_updating_details(self):
+        from .models import Supplier
+        sup_a = Supplier.objects.create(name="Emzor Pharma")
+        sup_b = Supplier.objects.create(name="May & Baker")
+        r_a = StockReceipt.objects.create(
+            reference="Emzor Batch 1", supplier=sup_a.name, supplier_record=sup_a, created_by=self.clerk
+        )
+        StockReceipt.objects.create(
+            reference="M&B Batch 1", supplier=sup_b.name, supplier_record=sup_b, created_by=self.clerk
+        )
+
+        self.client.force_login(self.clerk)
+        detail = self.client.get(reverse("stock_supplier_detail", args=[sup_a.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, r_a.reference)
+        self.assertNotContains(detail, "M&B Batch 1")
+
+        self.client.post(reverse("stock_supplier_detail", args=[sup_a.pk]), {
+            "name": "Emzor Pharmaceuticals",
+            "phone": "08099999999",
+            "notes": "Updated",
+        })
+        sup_a.refresh_from_db()
+        r_a.refresh_from_db()
+        self.assertEqual(sup_a.name, "Emzor Pharmaceuticals")
+        self.assertEqual(r_a.supplier, "Emzor Pharmaceuticals")
+
+    def test_receipt_create_auto_creates_and_reuses_supplier_case_insensitively(self):
+        from .models import Supplier
+        self.client.force_login(self.clerk)
+        self.client.post(reverse("stock_receipt_create"), {
+            "supplier": "Orange Drugs",
+        })
+        self.assertEqual(Supplier.objects.count(), 1)
+        sup = Supplier.objects.get()
+        self.assertEqual(sup.name, "Orange Drugs")
+
+        self.client.post(reverse("stock_receipt_create"), {
+            "supplier": "orange drugs",
+            "reference": "Orange Delivery #2",
+        })
+        self.assertEqual(Supplier.objects.count(), 1)
+        self.assertEqual(StockReceipt.objects.filter(supplier_record=sup).count(), 2)
