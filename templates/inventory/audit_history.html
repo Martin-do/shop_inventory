@@ -4,47 +4,185 @@
 <section class="heading">
   <div>
     <h1>Staff Action History</h1>
-    <p>Complete audit trail of who did what, when, and what changed.</p>
+    <p class="audit-page-subtitle">Clear activity log of sales, stock changes, product edits, and staff sign-ins.</p>
   </div>
-  <a class="button" href="{% url 'audit_export_csv' %}">Export CSV</a>
+  <a class="button" href="{% url 'audit_export_csv' %}{% if export_querystring %}?{{ export_querystring }}{% endif %}">Export CSV</a>
 </section>
 
-<form method="get" class="panel form" data-live-search data-live-target="#audit-search-results" style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:10px; align-items:end; margin-bottom:16px;">
-  <label>Search<input name="q" value="{{ query }}" placeholder="Staff, object, ID, action or page" autocomplete="off"></label>
-  <label>Action<select name="action"><option value="">All actions</option>{% for value, label in actions %}<option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-  <label>Staff<input name="actor" value="{{ selected_actor }}" placeholder="Name or username"></label>
-  <label>Object<select name="object_type"><option value="">All objects</option>{% for value in object_types %}<option value="{{ value }}" {% if selected_object_type == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
-  <button class="button primary" type="submit">Filter</button>
+<form method="get" class="panel audit-filters" data-live-search data-live-target="#audit-search-results">
+  <label class="audit-filter-search">
+    Search
+    <input name="q" value="{{ query }}" placeholder="Product, receipt #, staff, or note" autocomplete="off">
+  </label>
+  <label>
+    Action
+    <select name="action">
+      <option value="">All actions</option>
+      {% for value, label in actions %}
+        <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Staff
+    <input name="actor" value="{{ selected_actor }}" placeholder="Any staff" list="audit-staff-list" autocomplete="off">
+    <datalist id="audit-staff-list">
+      {% for name in staff_names %}
+        <option value="{{ name }}"></option>
+      {% endfor %}
+    </datalist>
+  </label>
+  <label>
+    Record Type
+    <select name="object_type">
+      <option value="">All records</option>
+      {% for value, label in object_type_choices %}
+        <option value="{{ value }}" {% if selected_object_type == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    From
+    <input type="date" name="date_from" value="{{ date_from }}">
+  </label>
+  <label>
+    To
+    <input type="date" name="date_to" value="{{ date_to }}">
+  </label>
+  <div class="audit-filter-actions">
+    <button class="button primary" type="submit">Filter</button>
+    {% if has_filters %}
+      <a class="button" href="{% url 'audit_history' %}">Reset</a>
+    {% endif %}
+  </div>
 </form>
 
 <div id="audit-search-results" aria-live="polite">
-<section class="panel" style="overflow-x:auto;">
-  <table class="cart">
-    <thead><tr><th>When</th><th>Staff</th><th>Action</th><th>Object</th><th>Summary</th><th>Request</th><th></th></tr></thead>
-    <tbody>
-      {% for log in page_obj %}
-      <tr>
-        <td>{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
-        <td><strong>{{ log.actor_name|default:"System" }}</strong></td>
-        <td>{{ log.get_action_display }}</td>
-        <td>{{ log.object_type }}{% if log.object_id %} #{{ log.object_id }}{% endif %}<br><small>{{ log.object_label }}</small></td>
-        <td>{{ log.summary }}</td>
-        <td><small>{{ log.request_method }} {{ log.request_path }}{% if log.ip_address %}<br>{{ log.ip_address }}{% endif %}</small></td>
-        <td><a href="{% url 'audit_detail' log.pk %}">Details</a></td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="7">No history entries match the selected filters.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+  <div class="audit-results-bar">
+    <span>
+      {% if total_count %}
+        Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total_count }} activity log{{ total_count|pluralize }}
+      {% else %}
+        0 activity logs
+      {% endif %}
+    </span>
+    {% if has_filters %}
+      <span class="audit-results-hint">Filtered view &middot; <a href="{% url 'audit_history' %}">Clear filters</a></span>
+    {% endif %}
+  </div>
 
-{% if page_obj.paginator.num_pages > 1 %}
-<nav style="display:flex; justify-content:center; gap:12px; margin-top:16px;">
-  {% if page_obj.has_previous %}<a class="button" href="?page={{ page_obj.previous_page_number }}&q={{ query|urlencode }}&action={{ selected_action|urlencode }}&actor={{ selected_actor|urlencode }}&object_type={{ selected_object_type|urlencode }}">Previous</a>{% endif %}
-  <span style="padding:10px;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}<a class="button" href="?page={{ page_obj.next_page_number }}&q={{ query|urlencode }}&action={{ selected_action|urlencode }}&actor={{ selected_actor|urlencode }}&object_type={{ selected_object_type|urlencode }}">Next</a>{% endif %}
-</nav>
-{% endif %}
+  {% if day_groups %}
+    {% for day in day_groups %}
+      <section class="audit-day-group">
+        <h2 class="audit-day-header">{{ day.label }}</h2>
+        <div class="panel audit-list">
+          {% for group in day.groups %}
+            {% with entry=group.primary %}
+            <article class="audit-group">
+              <div class="audit-item">
+                <div class="audit-item-main">
+                  <div class="audit-item-meta">
+                    <span class="audit-avatar" aria-hidden="true">{{ entry.actor_initial }}</span>
+                    <strong class="audit-actor">{{ entry.actor_display }}</strong>
+                    <span class="badge badge-{{ entry.badge.tone }}">{{ entry.badge.label }}</span>
+                    <span class="audit-tag">{{ entry.object_type_label }}</span>
+                    <span class="audit-source">&middot; {{ entry.source_label }}</span>
+                    <time class="audit-time" datetime="{{ entry.log.created_at|date:'c' }}" title="{{ entry.log.created_at|date:'Y-m-d H:i:s' }}">
+                      {{ entry.log.created_at|date:"g:i A" }}
+                    </time>
+                  </div>
+
+                  <div class="audit-item-body">
+                    <a class="audit-headline" href="{% url 'audit_detail' entry.log.pk %}">{{ entry.headline }}</a>
+                    {% if entry.subtitle %}
+                      <p class="audit-subtitle">{{ entry.subtitle }}</p>
+                    {% endif %}
+                  </div>
+
+                  {% if entry.highlights %}
+                    <div class="audit-chips">
+                      {% for chip in entry.highlights %}
+                        {% if chip.is_diff %}
+                          <span class="audit-chip">
+                            <span class="audit-chip-label">{{ chip.label }}:</span>
+                            <span class="audit-chip-old">{{ chip.before }}</span>
+                            <span aria-hidden="true">&rarr;</span>
+                            <span class="audit-chip-new">{{ chip.after }}</span>
+                          </span>
+                        {% else %}
+                          <span class="audit-chip">
+                            <span class="audit-chip-label">{{ chip.label }}:</span>
+                            <span>{{ chip.value }}</span>
+                          </span>
+                        {% endif %}
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                </div>
+
+                <div class="audit-item-actions">
+                  {% if entry.object_url %}
+                    <a class="audit-secondary-link" href="{{ entry.object_url }}">{{ entry.object_url_label }}</a>
+                  {% endif %}
+                  <a class="button audit-detail-btn" href="{% url 'audit_detail' entry.log.pk %}">Details</a>
+                </div>
+              </div>
+
+              {% if group.subitems %}
+                <div class="audit-subitems">
+                  {% for sub in group.visible_subitems %}
+                    <div class="audit-subitem">
+                      <span class="badge badge-{{ sub.badge.tone }}">{{ sub.badge.label }}</span>
+                      <span class="audit-subitem-text">
+                        <strong>{{ sub.object_type_label }}:</strong> {{ sub.headline }}
+                        {% if sub.subtitle %}&mdash; <span class="audit-muted">{{ sub.subtitle }}</span>{% endif %}
+                      </span>
+                      <a class="audit-subitem-link" href="{% url 'audit_detail' sub.log.pk %}">Details</a>
+                    </div>
+                  {% endfor %}
+
+                  {% if group.hidden_subitems %}
+                    <details class="audit-subitems-more">
+                      <summary>Show {{ group.hidden_subitems|length }} more related change{{ group.hidden_subitems|length|pluralize }}</summary>
+                      <div class="audit-subitems-more-list">
+                        {% for sub in group.hidden_subitems %}
+                          <div class="audit-subitem">
+                            <span class="badge badge-{{ sub.badge.tone }}">{{ sub.badge.label }}</span>
+                            <span class="audit-subitem-text">
+                              <strong>{{ sub.object_type_label }}:</strong> {{ sub.headline }}
+                              {% if sub.subtitle %}&mdash; <span class="audit-muted">{{ sub.subtitle }}</span>{% endif %}
+                            </span>
+                            <a class="audit-subitem-link" href="{% url 'audit_detail' sub.log.pk %}">Details</a>
+                          </div>
+                        {% endfor %}
+                      </div>
+                    </details>
+                  {% endif %}
+                </div>
+              {% endif %}
+            </article>
+            {% endwith %}
+          {% endfor %}
+        </div>
+      </section>
+    {% endfor %}
+  {% else %}
+    <section class="panel audit-empty">
+      <h3>No matching history entries</h3>
+      <p>Try widening your date range or clearing the search filters.</p>
+    </section>
+  {% endif %}
+
+  {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="audit-pagination" aria-label="History pages">
+      {% if page_obj.has_previous %}
+        <a class="button" href="?page={{ page_obj.previous_page_number }}&q={{ query|urlencode }}&action={{ selected_action|urlencode }}&actor={{ selected_actor|urlencode }}&object_type={{ selected_object_type|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">Previous</a>
+      {% endif %}
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+        <a class="button" href="?page={{ page_obj.next_page_number }}&q={{ query|urlencode }}&action={{ selected_action|urlencode }}&actor={{ selected_actor|urlencode }}&object_type={{ selected_object_type|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">Next</a>
+      {% endif %}
+    </nav>
+  {% endif %}
 </div>
 {% endblock %}

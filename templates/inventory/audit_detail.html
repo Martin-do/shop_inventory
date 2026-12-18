@@ -1,21 +1,189 @@
 {% extends "base.html" %}
-{% block title %}History Entry{% endblock %}
+{% block title %}History Entry #{{ log.pk }}{% endblock %}
 {% block content %}
-<section class="heading"><div><h1>History Entry #{{ log.pk }}</h1><p>{{ log.summary }}</p></div><a class="button" href="{% url 'audit_history' %}">Back to History</a></section>
-<section class="panel" style="margin-bottom:16px;">
-  <dl style="display:grid; grid-template-columns:180px 1fr; gap:10px;">
-    <dt>When</dt><dd>{{ log.created_at|date:"Y-m-d H:i:s" }}</dd>
-    <dt>Staff</dt><dd>{{ log.actor_name|default:"System" }}</dd>
-    <dt>Action</dt><dd>{{ log.get_action_display }}</dd>
-    <dt>Object</dt><dd>{{ log.object_type }} #{{ log.object_id }} — {{ log.object_label }}</dd>
-    <dt>Request</dt><dd>{{ log.request_method }} {{ log.request_path }}</dd>
-    <dt>IP address</dt><dd>{{ log.ip_address|default:"—" }}</dd>
-    <dt>User agent</dt><dd style="word-break:break-word;">{{ log.user_agent|default:"—" }}</dd>
-  </dl>
+<section class="heading audit-detail-heading">
+  <div>
+    <div class="audit-detail-eyebrow">
+      <span class="badge badge-{{ entry.badge.tone }}">{{ entry.badge.label }}</span>
+      <span>{{ entry.object_type_label }}</span>
+      <span>&middot;</span>
+      <span>Entry #{{ log.pk }}</span>
+    </div>
+    <h1>{{ entry.headline }}</h1>
+    {% if entry.subtitle %}
+      <p class="audit-page-subtitle">{{ entry.subtitle }}</p>
+    {% endif %}
+  </div>
+  <div class="audit-detail-actions">
+    {% if entry.object_url %}
+      <a class="button primary" href="{{ entry.object_url }}">{{ entry.object_url_label }}</a>
+    {% endif %}
+    <a class="button" href="{% url 'audit_history' %}">Back to History</a>
+  </div>
 </section>
-<div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
-  <section class="panel"><h3>Before</h3><pre style="white-space:pre-wrap; word-break:break-word;">{{ log.before|pprint }}</pre></section>
-  <section class="panel"><h3>After</h3><pre style="white-space:pre-wrap; word-break:break-word;">{{ log.after|pprint }}</pre></section>
-</div>
-<section class="panel" style="margin-top:16px;"><h3>Metadata and changed fields</h3><pre style="white-space:pre-wrap; word-break:break-word;">{{ log.metadata|pprint }}</pre></section>
+
+<section class="panel audit-meta-panel">
+  <div class="audit-meta-grid">
+    <div class="audit-meta-cell">
+      <span class="audit-meta-label">When</span>
+      <strong class="audit-meta-value">{{ log.created_at|date:"M j, Y, g:i:s A" }}</strong>
+    </div>
+    <div class="audit-meta-cell">
+      <span class="audit-meta-label">Staff Member</span>
+      <strong class="audit-meta-value audit-meta-actor">
+        <span class="audit-avatar" aria-hidden="true">{{ entry.actor_initial }}</span>
+        {{ entry.actor_display }}
+      </strong>
+    </div>
+    <div class="audit-meta-cell">
+      <span class="audit-meta-label">Record</span>
+      <strong class="audit-meta-value">
+        {{ entry.object_type_label }}{% if log.object_id %} #{{ log.object_id }}{% endif %}
+      </strong>
+    </div>
+    <div class="audit-meta-cell">
+      <span class="audit-meta-label">Source &amp; Device</span>
+      <strong class="audit-meta-value">{{ entry.source_label }}</strong>
+      {% if entry.device_label != "—" %}
+        <small>{{ entry.device_label }}</small>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{% if entry.changes and log.action != "create" %}
+  <section class="panel audit-section-panel">
+    <div class="audit-section-head">
+      <h2>What Changed</h2>
+      <span class="audit-muted">{{ entry.changes|length }} field{{ entry.changes|length|pluralize }} updated</span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="audit-diff-table">
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Before</th>
+            <th>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in entry.changes %}
+            <tr>
+              <td class="audit-diff-field">{{ item.field }}</td>
+              <td><span class="audit-val-old">{{ item.before }}</span></td>
+              <td><span class="audit-val-new">{{ item.after }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% elif log.action == "create" and entry.snapshot_rows %}
+  <section class="panel audit-section-panel">
+    <div class="audit-section-head">
+      <h2>Recorded Details</h2>
+      <span class="audit-muted">Values saved when this record was created</span>
+    </div>
+    <dl class="audit-kv-grid">
+      {% for row in entry.snapshot_rows %}
+        <div class="audit-kv-item">
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.value }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </section>
+{% elif log.action == "delete" and entry.snapshot_rows %}
+  <section class="panel audit-section-panel audit-section-danger">
+    <div class="audit-section-head">
+      <h2>Deleted Record Snapshot</h2>
+      <span class="audit-muted">Values held before deletion</span>
+    </div>
+    <dl class="audit-kv-grid">
+      {% for row in entry.snapshot_rows %}
+        <div class="audit-kv-item">
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.value }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </section>
+{% endif %}
+
+{% if entry.extra_metadata_rows %}
+  <section class="panel audit-section-panel">
+    <div class="audit-section-head">
+      <h2>Additional Details</h2>
+    </div>
+    <dl class="audit-kv-grid">
+      {% for row in entry.extra_metadata_rows %}
+        <div class="audit-kv-item">
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.value }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </section>
+{% endif %}
+
+{% if related_entries %}
+  <section class="panel audit-section-panel">
+    <div class="audit-section-head">
+      <h2>Other Changes in This Same Action</h2>
+      <span class="audit-muted">{{ related_entries|length }} related entr{{ related_entries|length|pluralize:"y,ies" }}</span>
+    </div>
+    <div class="audit-related-list">
+      {% for rel in related_entries %}
+        <div class="audit-related-row">
+          <div class="audit-related-info">
+            <span class="badge badge-{{ rel.badge.tone }}">{{ rel.badge.label }}</span>
+            <span class="audit-tag">{{ rel.object_type_label }}</span>
+            <strong>{{ rel.headline }}</strong>
+            {% if rel.subtitle %}
+              <span class="audit-muted">&mdash; {{ rel.subtitle }}</span>
+            {% endif %}
+          </div>
+          <a class="button" href="{% url 'audit_detail' rel.log.pk %}">View Entry</a>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
+<details class="panel audit-tech-details">
+  <summary>Technical details (request info &amp; raw data)</summary>
+  <div class="audit-tech-body">
+    <dl class="audit-tech-meta">
+      <div>
+        <dt>Request</dt>
+        <dd>{% if log.request_method or log.request_path %}{{ log.request_method }} {{ log.request_path }}{% else %}&mdash;{% endif %}</dd>
+      </div>
+      <div>
+        <dt>IP Address</dt>
+        <dd>{{ log.ip_address|default:"—" }}</dd>
+      </div>
+      <div>
+        <dt>User Agent</dt>
+        <dd style="word-break:break-word;">{{ log.user_agent|default:"—" }}</dd>
+      </div>
+    </dl>
+
+    <div class="audit-tech-json-grid">
+      <div>
+        <h4>Before</h4>
+        <pre class="audit-json-pre">{{ entry.raw_before_json|default:"{}" }}</pre>
+      </div>
+      <div>
+        <h4>After</h4>
+        <pre class="audit-json-pre">{{ entry.raw_after_json|default:"{}" }}</pre>
+      </div>
+    </div>
+    {% if entry.raw_metadata_json %}
+      <div style="margin-top:14px;">
+        <h4>Metadata</h4>
+        <pre class="audit-json-pre">{{ entry.raw_metadata_json }}</pre>
+      </div>
+    {% endif %}
+  </div>
+</details>
 {% endblock %}
