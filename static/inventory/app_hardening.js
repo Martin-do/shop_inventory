@@ -68,8 +68,8 @@
     let scanLocked = false;
     const originalAdd = window.addToCartFromObj;
     if (typeof originalAdd === "function") {
-      window.addToCartFromObj = function(product, qty) {
-        if (scanLocked) return;
+      window.addToCartFromObj = function(product, qty, saleUnit) {
+        if (scanLocked) return false;
         scanLocked = true;
         const safeProduct = {
           ...product,
@@ -79,7 +79,7 @@
           image_url: /^(https?:\/\/|\/(?!\/))/i.test(String(product?.image_url || "")) ? product.image_url : null
         };
         try {
-          originalAdd(safeProduct, qty);
+          return originalAdd(safeProduct, qty, saleUnit);
         } finally {
           window.setTimeout(() => { scanLocked = false; }, 350);
         }
@@ -152,11 +152,20 @@
           button.textContent = "Select";
           row.append(details, button);
           row.addEventListener("click", () => {
-            const qty = parseInt(document.getElementById("pos-quantity-input")?.value, 10) || 1;
-            window.addToCartFromObj(product, qty);
-            barcodeInput.value = "";
-            container.style.display = "none";
-            barcodeInput.focus();
+            const qtyInput = document.getElementById("pos-quantity-input");
+            const qty = parseInt(qtyInput?.value, 10) || 1;
+            const saleUnit = document.getElementById("pos-sale-unit")?.value || "unit";
+            if (window.addToCartFromObj(product, qty, saleUnit)) {
+              barcodeInput.value = "";
+              if (qtyInput) qtyInput.value = "1";
+              if (typeof window.clearSearchSuggestions === "function") {
+                window.clearSearchSuggestions();
+              } else {
+                container.replaceChildren();
+                container.style.display = "none";
+              }
+              barcodeInput.focus();
+            }
           });
           container.appendChild(row);
         });

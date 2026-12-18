@@ -265,6 +265,9 @@ class PriceReviewAndPosScanTests(TestCase):
 
     def test_pos_clears_suggestions_on_scan(self):
         import pathlib
-        html = (pathlib.Path(__file__).resolve().parent.parent / "templates/inventory/pos.html").read_text(encoding="utf-8")
+        root = pathlib.Path(__file__).resolve().parent.parent
+        html = (root / "templates/inventory/pos.html").read_text(encoding="utf-8")
         self.assertIn("clearSearchSuggestions", html)
         self.assertIn("suggestionRequestSeq", html)
+        hardening = (root / "static/inventory/app_hardening.js").read_text(encoding="utf-8")
+        self.assertIn("return originalAdd(safeProduct, qty, saleUnit);", hardening)
