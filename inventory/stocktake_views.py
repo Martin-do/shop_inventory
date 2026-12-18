@@ -41,6 +41,7 @@ def _can_access_zone(user, zone):
 
 
 MAX_STOCKTAKE_QUANTITY = 9999
+MAX_UNITS_PER_PACK = 1000
 STOCKTAKE_QUANTITY_FIELDS = (
     "good_quantity",
     "damaged_quantity",
@@ -73,7 +74,16 @@ def _parse_stocktake_quantities(post_data):
 
 def _resolve_units_per_pack(post_data, current_value=None):
     raw = str(post_data.get("units_per_pack", "") or "").strip()
+    mode = (post_data.get("count_entry_mode") or "units").strip().lower()
+    clear_requested = str(post_data.get("clear_units_per_pack", "") or "").strip() == "1"
+    if clear_requested or (not raw and mode == "units" and "units_per_pack" in post_data):
+        return None, current_value is not None, None
     if not raw:
+        if current_value is not None and current_value > MAX_UNITS_PER_PACK and mode == "packs":
+            return None, False, (
+                f"Saved pack size ({current_value}) looks like a barcode scan. "
+                f"Enter a pack size between 2 and {MAX_UNITS_PER_PACK:,}, or switch to Single units."
+            )
         return current_value, False, None
     try:
         value = int(raw)
@@ -81,6 +91,11 @@ def _resolve_units_per_pack(post_data, current_value=None):
         return None, False, "Units per pack must be a whole number."
     if value < 2:
         return None, False, "Units per pack must be at least 2."
+    if value > MAX_UNITS_PER_PACK:
+        return None, False, (
+            f"Units per pack ({value}) is too large and looks like a barcode scan. "
+            f"Enter a pack size between 2 and {MAX_UNITS_PER_PACK:,}, or switch to Single units."
+        )
     return value, value != current_value, None
 
 
@@ -429,7 +444,11 @@ def stocktake_save_count(request, zone_id):
 
     if pack_changed and has_access(request.user, "edit_products"):
         product.units_per_pack = units_per_pack
-        product.save(update_fields=["units_per_pack", "updated_at"])
+        if units_per_pack is None:
+            product.pack_selling_price = None
+            product.save(update_fields=["units_per_pack", "pack_selling_price", "updated_at"])
+        else:
+            product.save(update_fields=["units_per_pack", "updated_at"])
 
     _event(
         zone.session,

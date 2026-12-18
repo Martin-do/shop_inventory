@@ -327,6 +327,8 @@ def stocktake_edit_record(request, count_id):
         product.category = category
         product.reorder_level = reorder_level
         product.units_per_pack = units_per_pack
+        if units_per_pack is None:
+            product.pack_selling_price = None
 
         if can_change_selling_price:
             try:

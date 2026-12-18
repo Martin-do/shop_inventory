@@ -41,7 +41,7 @@ class ProductForm(forms.ModelForm):
         self.fields["selling_price"].label = "Selling Price (₦)"
         self.fields["units_per_pack"].required = False
         self.fields["units_per_pack"].label = "Units per pack (optional)"
-        self.fields["units_per_pack"].widget.attrs.update({"min": 2, "placeholder": "e.g. 10, 12, 24"})
+        self.fields["units_per_pack"].widget.attrs.update({"min": 2, "max": 1000, "placeholder": "e.g. 10, 12, 24"})
         self.fields["pack_selling_price"].required = False
         self.fields["pack_selling_price"].label = "Pack Selling Price (₦, optional)"
         self.fields["pack_selling_price"].widget.attrs.update({"min": 0, "step": "0.01", "placeholder": "Leave blank to use unit price × pack size"})
@@ -122,6 +122,8 @@ class ProductForm(forms.ModelForm):
         value = self.cleaned_data.get("units_per_pack")
         if value is not None and value < 2:
             raise forms.ValidationError("Units per pack must be at least 2.")
+        if value is not None and value > 1000:
+            raise forms.ValidationError("Units per pack cannot exceed 1,000 (that looks like a barcode scan).")
         return value
 
     def clean(self):

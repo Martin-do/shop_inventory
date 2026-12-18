@@ -985,3 +985,73 @@ class UnpricedStocktakeGateTests(OpeningStocktakeTests):
         self.client.post(reverse("stocktake_cancel", args=[applied.pk]), {"reason": "Attempt cancel"})
         applied.refresh_from_db()
         self.assertEqual(applied.status, StocktakeSession.STATUS_APPLIED)
+
+    def test_barcode_scanned_into_units_per_pack_is_rejected(self):
+        self.session.status = StocktakeSession.STATUS_COUNTING
+        self.session.save(update_fields=["status"])
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("stocktake_save_count", args=[self.zone.pk]), {
+            "barcode": self.product.barcode,
+            "count_entry_mode": "packs",
+            "units_per_pack": "6154000372989",
+            "pack_count": "1",
+            "loose_units": "0",
+            "good_quantity": "0",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("barcode", response.json()["error"].lower())
+        self.product.refresh_from_db()
+        self.assertIsNone(self.product.units_per_pack)
+
+    def test_edit_record_can_clear_corrupted_units_per_pack_to_single_units(self):
+        self.session.status = StocktakeSession.STATUS_COUNTING
+        self.session.save(update_fields=["status"])
+        self.product.units_per_pack = 6154000372989
+        self.product.save(update_fields=["units_per_pack"])
+        count = StocktakeCount.objects.create(
+            session=self.session,
+            zone=self.zone,
+            product=self.product,
+            good_quantity=0,
+            approved_good_quantity=0,
+            count_entry_mode="packs",
+            pack_count_entered=0,
+            loose_units_entered=0,
+            units_per_pack_snapshot=6154000372989,
+            counted_by=self.clerk,
+        )
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("stocktake_edit_record", args=[count.pk]), {
+            "name": self.product.name,
+            "barcode": self.product.barcode,
+            "selling_price": str(self.product.selling_price),
+            "reorder_level": str(self.product.reorder_level),
+            "count_entry_mode": "units",
+            "clear_units_per_pack": "1",
+            "units_per_pack": "",
+            "pack_count": "0",
+            "loose_units": "14",
+            "good_quantity": "14",
+        })
+        self.assertEqual(response.status_code, 200)
+        count.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertEqual(count.good_quantity, 14)
+        self.assertEqual(count.count_entry_mode, "units")
+        self.assertIsNone(count.units_per_pack_snapshot)
+        self.assertIsNone(self.product.units_per_pack)
+
+    def test_product_form_rejects_barcode_as_units_per_pack(self):
+        from .forms import ProductForm
+
+        form = ProductForm(data={
+            "name": "Soap",
+            "barcode": "SOAP-1",
+            "selling_price": "500.00",
+            "cost_price": "0.00",
+            "reorder_level": "5",
+            "units_per_pack": "6154000372989",
+            "opening_stock": "0",
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn("units_per_pack", form.errors)
