@@ -6,7 +6,7 @@ from django.db import transaction
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
-from .access_control import has_access
+from .access_control import has_access, is_granularly_configured
 from .audit_signals import log_event
 from .models import AuditLog, Customer, Product, Sale, SaleItem, StockMovement, StoreSettings, UserProfile
 
@@ -16,6 +16,12 @@ def cashier_api_required(view_func):
     def wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
             return JsonResponse({"error": "Authentication required."}, status=401)
+        if request.user.is_superuser:
+            return view_func(request, *args, **kwargs)
+        if is_granularly_configured(request.user):
+            if has_access(request.user, "create_sale") or has_access(request.user, "sync_offline_sales"):
+                return view_func(request, *args, **kwargs)
+            return JsonResponse({"error": "You do not have permission to perform sales."}, status=403)
         if request.user.role not in (UserProfile.ROLE_ADMIN, UserProfile.ROLE_CASHIER):
             return JsonResponse({"error": "You do not have permission to perform sales."}, status=403)
         return view_func(request, *args, **kwargs)

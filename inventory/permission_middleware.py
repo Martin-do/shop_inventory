@@ -37,6 +37,8 @@ class GranularPermissionMiddleware:
             return self._can_enter_stocktake(user)
         if url_name == "stocktake_resolve_issue":
             return has_access(user, "count_assigned_zones") or has_access(user, "review_stocktake_counts")
+        if url_name == "api_sync_offline":
+            return has_access(user, "create_sale") or has_access(user, "sync_offline_sales")
         if url_name in POS_LOOKUP_ENDPOINTS:
             # The checkout screen cannot work without looking products up, so
             # anyone allowed to use the POS may read the catalogue it sells from.

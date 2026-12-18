@@ -255,3 +255,32 @@ class EnforcedPermissionTests(TestCase):
     def test_staff_account_is_not_marked_as_django_staff(self):
         user = self._staff("till-7", "manager")
         self.assertFalse(user.is_staff)
+
+    def test_create_sale_without_sync_offline_can_complete_pos_checkout(self):
+        from .models import UserProfile
+        from .tests import grant
+        user = User.objects.create_user("clerk-pos", password="pw")
+        UserProfile.objects.create(user=user, role=UserProfile.ROLE_STOCK_CLERK)
+        grant(user, "access_pos", "create_sale")
+        self.client.force_login(user)
+
+        res = self.client.post(
+            reverse("api_sync_offline"),
+            json.dumps({"sales": [{"temp_receipt": "T-CREATE-1", "items": [{"barcode": "9111", "quantity": 1}], "amount_paid": 1000}]}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.json()["synced"]), 1)
+
+    def test_access_pos_alone_without_create_sale_cannot_checkout(self):
+        from .tests import grant
+        user = User.objects.create_user("view-pos", password="pw")
+        grant(user, "access_pos")
+        self.client.force_login(user)
+
+        res = self.client.post(
+            reverse("api_sync_offline"),
+            json.dumps({"sales": [{"temp_receipt": "T-NO-CREATE", "items": [{"barcode": "9111", "quantity": 1}], "amount_paid": 1000}]}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 403)
