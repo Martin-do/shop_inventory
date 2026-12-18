@@ -227,9 +227,14 @@
 
     let timer = null;
     let controller = null;
+    let reqSeq = 0;
 
     function hideSuggestions() {
+      window.clearTimeout(timer);
+      if (controller) controller.abort();
+      reqSeq++;
       suggestions.style.display = "none";
+      suggestions.replaceChildren();
       input.setAttribute("aria-expanded", "false");
     }
 
@@ -282,7 +287,7 @@
       input.setAttribute("aria-expanded", "true");
     }
 
-    async function searchProducts(query) {
+    async function searchProducts(query, mySeq) {
       if (controller) controller.abort();
       controller = new AbortController();
       try {
@@ -290,8 +295,10 @@
           headers: { "X-Requested-With": "XMLHttpRequest" },
           signal: controller.signal
         });
+        if (mySeq !== reqSeq || input.value.trim().length < 2) return;
         if (!response.ok) throw new Error("Search failed");
         const payload = await response.json();
+        if (mySeq !== reqSeq || input.value.trim().length < 2) return;
         renderResults(payload.results || []);
       } catch (error) {
         if (error.name !== "AbortError") hideSuggestions();
@@ -301,17 +308,26 @@
     input.addEventListener("input", () => {
       delete input.dataset.selectedProductId;
       window.clearTimeout(timer);
+      const mySeq = ++reqSeq;
       const query = input.value.trim();
       if (query.length < 2) {
-        hideSuggestions();
+        if (controller) controller.abort();
+        suggestions.style.display = "none";
+        suggestions.replaceChildren();
+        input.setAttribute("aria-expanded", "false");
         return;
       }
-      timer = window.setTimeout(() => searchProducts(query), 220);
+      timer = window.setTimeout(() => {
+        if (mySeq === reqSeq && input.value.trim().length >= 2) {
+          searchProducts(query, mySeq);
+        }
+      }, 220);
     });
 
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") hideSuggestions();
+      if (event.key === "Escape" || event.key === "Enter") hideSuggestions();
     });
+    lookupButton.addEventListener("click", hideSuggestions);
 
     document.addEventListener("click", (event) => {
       if (!host.contains(event.target)) hideSuggestions();

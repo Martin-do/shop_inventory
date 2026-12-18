@@ -287,30 +287,68 @@
   }
 
   const searchBox=document.getElementById('pe-search'), results=document.getElementById('pe-results');
-  let timer=null, seq=0;
+  let timer=null, seq=0, lastScannedCode='', lastScannedAt=0;
+  function clearSearchResults(){
+    clearTimeout(timer);
+    seq++;
+    results.hidden=true;
+    results.innerHTML='';
+  }
+  function openSearchProduct(p){
+    const existing=items.findIndex(x=>x.id===p.id);
+    p.seen_price=p.selling_price;
+    if(existing>=0){Object.assign(items[existing],p);go(existing,existing>=pos?1:-1);}
+    else{items.splice(pos+1,0,p);go(pos+1,1);}
+    searchBox.value='';
+    clearSearchResults();
+  }
   searchBox.addEventListener('input',()=>{
-    clearTimeout(timer);const q=searchBox.value.trim();
-    if(q.length<2){results.hidden=true;return;}
+    clearTimeout(timer);const my=++seq;const q=searchBox.value.trim();
+    if(q.length<2){results.hidden=true;results.innerHTML='';return;}
     timer=setTimeout(async()=>{
-      const my=++seq;
+      if(my!==seq||searchBox.value.trim().length<2)return;
       try{
         const r=await fetch(searchUrl+'?q='+encodeURIComponent(q));const j=await r.json();
-        if(my!==seq)return;
+        if(my!==seq||searchBox.value.trim().length<2)return;
         results.innerHTML=(j.results||[]).map(p=>'<button type="button" data-id="'+p.id+'">'+esc(p.name)+(p.variant?' <small>'+esc(p.variant)+'</small>':'')+'<br><small>'+(p.priced?naira(p.selling_price):'No price yet')+(p.barcode?' · '+esc(p.barcode):'')+'</small></button>').join('')||'<button type="button" disabled>No match</button>';
         results._data=j.results||[];results.hidden=false;
       }catch(e){}
     },220);
   });
+  searchBox.addEventListener('keydown',async e=>{
+    if(e.key!=='Enter')return;
+    e.preventDefault();
+    const q=searchBox.value.trim();
+    if(!q)return;
+    const now=Date.now();
+    if(q===lastScannedCode&&(now-lastScannedAt)<1200){
+      searchBox.value='';
+      clearSearchResults();
+      return;
+    }
+    clearSearchResults();
+    try{
+      const r=await fetch(searchUrl+'?q='+encodeURIComponent(q));const j=await r.json();
+      const matches=j.results||[];
+      const exact=matches.find(x=>x.barcode===q)||(matches.length===1?matches[0]:null);
+      if(exact){
+        lastScannedCode=exact.barcode||q;
+        lastScannedAt=Date.now();
+        openSearchProduct(exact);
+      }else{
+        results.innerHTML=matches.map(p=>'<button type="button" data-id="'+p.id+'">'+esc(p.name)+(p.variant?' <small>'+esc(p.variant)+'</small>':'')+'<br><small>'+(p.priced?naira(p.selling_price):'No price yet')+(p.barcode?' · '+esc(p.barcode):'')+'</small></button>').join('')||'<button type="button" disabled>No match</button>';
+        results._data=matches;results.hidden=false;
+      }
+    }catch(err){}
+  });
   results.addEventListener('click',e=>{
     const b=e.target.closest('button[data-id]');if(!b)return;
     const p=(results._data||[]).find(x=>String(x.id)===b.dataset.id);if(!p)return;
-    const existing=items.findIndex(x=>x.id===p.id);
-    p.seen_price=p.selling_price;
-    if(existing>=0){Object.assign(items[existing],p);go(existing,existing>=pos?1:-1);}
-    else{items.splice(pos+1,0,p);go(pos+1,1);}
-    results.hidden=true;searchBox.value='';
+    lastScannedCode=p.barcode||'';
+    lastScannedAt=Date.now();
+    openSearchProduct(p);
   });
-  document.addEventListener('click',e=>{if(!e.target.closest('.pe-search'))results.hidden=true;});
+  document.addEventListener('click',e=>{if(!e.target.closest('.pe-search'))clearSearchResults();});
 
   renderHistory();progress();show(0,0);setTimeout(fitCard,400);setTimeout(fitCard,900);
 })();

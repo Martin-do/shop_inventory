@@ -35,7 +35,8 @@
     {% csrf_token %}
     <label>Barcode / product search
       <div style="position:relative;">
-        <input name="barcode" id="receipt-product-search" autocomplete="off" placeholder="Scan barcode or type product name">
+        <input type="hidden" name="barcode" id="receipt-selected-barcode">
+        <input id="receipt-product-search" autocomplete="off" placeholder="Scan barcode or type product name">
         <div id="receipt-product-suggestions" class="panel" style="display:none;position:absolute;z-index:40;top:100%;left:0;right:0;padding:6px;max-height:260px;overflow:auto;"></div>
       </div>
     </label>
@@ -162,8 +163,10 @@
 <script>
 (() => {
   const input = document.getElementById("receipt-product-search");
+  const selectedBarcode = document.getElementById("receipt-selected-barcode");
   const menu = document.getElementById("receipt-product-suggestions");
   const found = document.getElementById("receipt-found-product");
+  const newDetails = document.getElementById("new-product-details");
   const form = document.getElementById("receipt-line-form");
   const mode = document.getElementById("receipt-entry-mode");
   const unitEntry = document.getElementById("receipt-unit-entry");
@@ -174,12 +177,42 @@
   const unitsPerPack = document.getElementById("receipt-units-per-pack");
   const packTotal = document.getElementById("receipt-pack-total");
   const canEditProducts = {{ can_edit_products|yesno:"true,false" }};
-  if (!input || !menu) return;
+  if (!input || !menu || !selectedBarcode) return;
   let timer = null;
   let controller = null;
+  let reqSeq = 0;
+  let lastScannedCode = "";
+  let lastScannedAt = 0;
   let selectedExistingProduct = false;
 
-  const hide = () => { menu.style.display = "none"; menu.replaceChildren(); };
+  const hide = () => {
+    clearTimeout(timer);
+    if (controller) controller.abort();
+    reqSeq++;
+    menu.style.display = "none";
+    menu.replaceChildren();
+  };
+  const selectProduct = (product) => {
+    selectedBarcode.value = product.barcode;
+    input.value = "";
+    selectedExistingProduct = true;
+    found.textContent = product.name + (product.variant ? " (" + product.variant + ")" : "") +
+      " · Current stock: " + product.stock +
+      (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "");
+    found.style.display = "block";
+    if (newDetails) newDetails.open = false;
+    if (unitsPerPack) {
+      unitsPerPack.value = product.units_per_pack || "";
+      unitsPerPack.readOnly = !canEditProducts;
+    }
+    if (mode && mode.value === "packs" && !product.units_per_pack && !canEditProducts) {
+      mode.value = "units";
+    }
+    updatePackEntry();
+    hide();
+    if (product.units_per_pack && mode && mode.value === "packs" && packCount) packCount.focus();
+    else if (qty) qty.focus();
+  };
   const updatePackEntry = () => {
     const usingPacks = mode && mode.value === "packs";
     if (unitEntry) unitEntry.style.display = usingPacks ? "none" : "block";
@@ -207,10 +240,16 @@
 
   input.addEventListener("input", () => {
     clearTimeout(timer);
+    const mySeq = ++reqSeq;
     const q = input.value.trim();
-    if (!q) {
-      hide(); found.style.display = "none"; selectedExistingProduct = false;
-      if (unitsPerPack) { unitsPerPack.readOnly = false; }
+    if (q.length < 2) {
+      menu.style.display = "none";
+      menu.replaceChildren();
+      if (!q && !selectedBarcode.value) {
+        found.style.display = "none";
+        selectedExistingProduct = false;
+        if (unitsPerPack) { unitsPerPack.readOnly = false; }
+      }
       return;
     }
     timer = setTimeout(async () => {
@@ -218,8 +257,10 @@
       controller = new AbortController();
       try {
         const response = await fetch("{% url 'api_product_search' %}?q=" + encodeURIComponent(q), {signal: controller.signal});
+        if (mySeq !== reqSeq || input.value.trim().length < 2) return;
         if (!response.ok) return hide();
         const payload = await response.json();
+        if (mySeq !== reqSeq || input.value.trim().length < 2) return;
         menu.replaceChildren();
         (payload.results || []).forEach((product) => {
           const button = document.createElement("button");
@@ -228,23 +269,9 @@
           button.style.cssText = "display:block;width:100%;text-align:left;margin:2px 0;";
           button.textContent = product.name + (product.variant ? " (" + product.variant + ")" : "") + " · " + product.barcode;
           button.addEventListener("click", () => {
-            input.value = product.barcode;
-            selectedExistingProduct = true;
-            found.textContent = product.name + (product.variant ? " (" + product.variant + ")" : "") +
-              " · Current stock: " + product.stock +
-              (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "");
-            found.style.display = "block";
-            if (unitsPerPack) {
-              unitsPerPack.value = product.units_per_pack || "";
-              unitsPerPack.readOnly = !canEditProducts;
-            }
-            if (mode && mode.value === "packs" && !product.units_per_pack && !canEditProducts) {
-              mode.value = "units";
-            }
-            updatePackEntry();
-            hide();
-            if (product.units_per_pack && mode && mode.value === "packs" && packCount) packCount.focus();
-            else if (qty) qty.focus();
+            lastScannedCode = product.barcode;
+            lastScannedAt = Date.now();
+            selectProduct(product);
           });
           menu.appendChild(button);
         });
@@ -255,10 +282,59 @@
     }, 150);
   });
 
+  input.addEventListener("keydown", async (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const q = input.value.trim();
+    if (!q) return;
+    const now = Date.now();
+    if (q === lastScannedCode && (now - lastScannedAt) < 1200) {
+      input.value = "";
+      hide();
+      return;
+    }
+    hide();
+    try {
+      const response = await fetch("{% url 'api_product_search' %}?q=" + encodeURIComponent(q));
+      if (!response.ok) return;
+      const payload = await response.json();
+      const results = payload.results || [];
+      const exact = results.find((p) => p.barcode === q) || (results.length === 1 ? results[0] : null);
+      if (exact) {
+        lastScannedCode = exact.barcode;
+        lastScannedAt = Date.now();
+        selectProduct(exact);
+      } else {
+        lastScannedCode = q;
+        lastScannedAt = Date.now();
+        selectedBarcode.value = q;
+        selectedExistingProduct = false;
+        input.value = "";
+        found.textContent = "New barcode: " + q + " — fill New product details below.";
+        found.style.display = "block";
+        if (unitsPerPack) { unitsPerPack.value = ""; unitsPerPack.readOnly = false; }
+        if (newDetails) {
+          newDetails.open = true;
+          const nameInput = newDetails.querySelector('[name="name"]');
+          if (nameInput) nameInput.focus();
+        }
+      }
+    } catch (_) {}
+  });
+
   document.addEventListener("click", (event) => {
     if (!menu.contains(event.target) && event.target !== input) hide();
   });
   form.addEventListener("submit", (event) => {
+    if (!selectedBarcode.value.trim() && input.value.trim()) {
+      selectedBarcode.value = input.value.trim();
+    }
+    if (!selectedBarcode.value.trim()) {
+      event.preventDefault();
+      alert("Scan a barcode or select a product first.");
+      input.focus();
+      return;
+    }
     if (mode && mode.value === "packs") {
       const units = parseInt(unitsPerPack?.value || "0", 10);
       const packs = parseInt(packCount?.value || "0", 10);

@@ -406,8 +406,15 @@
  document.querySelectorAll('[data-suggest-field]').forEach(bindSuggestions);
  function bindProductLookupSearch(){
    const menu=document.getElementById('lookup-suggest-menu');
-   let timer=null, controller=null;
-   const hide=()=>{menu.hidden=true;menu.replaceChildren();};
+   let timer=null, controller=null, lookupSuggestSeq=0;
+   const hide=()=>{
+     clearTimeout(timer);
+     if(controller)controller.abort();
+     lookupSuggestSeq++;
+     menu.hidden=true;
+     menu.replaceChildren();
+   };
+   window.clearStocktakeLookupSuggestions=hide;
    const render=(products)=>{
      menu.replaceChildren();
      if(!products.length){hide();return;}
@@ -428,17 +435,21 @@
    barcode.addEventListener('input',()=>{
      productReady=false;confirmOtherZone.value='0';saveButton.disabled=true;result.textContent='';result.className='';saveButton.textContent='Find product first';
      clearTimeout(timer);
+     const mySeq=++lookupSuggestSeq;
      const q=barcode.value.trim();
-     if(!q){if(controller)controller.abort();hide();return;}
+     if(q.length<2){if(controller)controller.abort();menu.hidden=true;menu.replaceChildren();return;}
      timer=setTimeout(async()=>{
+       if(mySeq!==lookupSuggestSeq||barcode.value.trim().length<2)return;
        if(controller)controller.abort();
        controller=new AbortController();
        try{
          const response=await fetch(suggestionUrl+'?q='+encodeURIComponent(q),{headers:{'X-Requested-With':'XMLHttpRequest'},signal:controller.signal});
-         if(!response.ok){hide();return;}
+         if(mySeq!==lookupSuggestSeq||barcode.value.trim().length<2)return;
+         if(!response.ok){menu.hidden=true;menu.replaceChildren();return;}
          const data=await response.json();
+         if(mySeq!==lookupSuggestSeq||barcode.value.trim().length<2)return;
          render(data.results||[]);
-       }catch(err){if(err.name!=='AbortError')hide();}
+       }catch(err){if(err.name!=='AbortError'){menu.hidden=true;menu.replaceChildren();}}
      },120);
    });
    barcode.addEventListener('keydown',e=>{if(e.key==='Escape')hide();});
@@ -448,7 +459,10 @@
  function showProductForm(code=''){unknown.hidden=false;newBarcode.value=code||'';setTimeout(()=>newName.focus(),50);}
  const saveButton=document.getElementById('save-count');
  const confirmOtherZone=form.querySelector('[name=confirm_other_zone]');
+ let lastLookedUpCode='', lastLookedUpAt=0;
  function clearCurrentLookup(){
+   window.clearStocktakeLookupSuggestions?.();
+   lastLookedUpCode='';lastLookedUpAt=0;
    productReady=false;
    confirmOtherZone.value='0';
    saveButton.disabled=true;
@@ -550,8 +564,13 @@
    form.querySelector('[name=pack_count]').focus();
  }
  async function lookupProduct(){
+   window.clearStocktakeLookupSuggestions?.();
    const code=barcode.value.trim();
    if(!code){toast('Enter or scan a barcode first.','error');return false;}
+   const now=Date.now();
+   if(productReady&&code===lastLookedUpCode&&(now-lastLookedUpAt)<1200){
+     return true;
+   }
    productReady=false;
    saveButton.disabled=true;
    const data=new FormData();
@@ -563,6 +582,7 @@
    });
    const j=await r.json();
    if(barcode.value.trim()!==code)return false;
+   window.clearStocktakeLookupSuggestions?.();
    if(r.status===404&&j.unknown){
      productReady=false;
      result.className='';
@@ -571,6 +591,8 @@
      return false;
    }
    if(!r.ok){toast(j.error||'Could not find product','error');return false;}
+   lastLookedUpCode=code;
+   lastLookedUpAt=Date.now();
    showProduct(j);
    return productReady;
  }
