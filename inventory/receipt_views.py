@@ -1,7 +1,9 @@
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 from uuid import uuid4
 
 from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count, Max
 from django.shortcuts import get_object_or_404, redirect, render
@@ -17,8 +19,26 @@ from .stocktake_models import StocktakeSession
 def _can_open_receipts(user):
     return any(
         has_access(user, codename)
-        for codename in ("receive_stock", "review_stock_receipts", "apply_stock_receipts")
+        for codename in (
+            "receive_stock",
+            "manage_suppliers",
+            "review_stock_receipts",
+            "bulk_approve_stock_receipts",
+            "apply_stock_receipts",
+        )
     )
+
+
+def receipt_access_required(view_func):
+    @wraps(view_func)
+    def wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if _can_open_receipts(request.user):
+            return view_func(request, *args, **kwargs)
+        messages.error(request, "Access denied. This staff account does not have the required permission.")
+        return redirect("dashboard")
+    return wrapped
 
 
 def _parse_optional_pack_size(raw_value, current=None):
@@ -31,6 +51,8 @@ def _parse_optional_pack_size(raw_value, current=None):
         return None, "Units per pack must be a whole number."
     if value < 2:
         return None, "Units per pack must be at least 2."
+    if value > 1000:
+        return None, "Units per pack cannot exceed 1,000 (that looks like a barcode scan)."
     return value, None
 
 
@@ -97,7 +119,7 @@ def _get_or_create_supplier(name, phone="", notes=""):
     return Supplier.objects.create(name=clean_name, phone=phone, notes=notes)
 
 
-@permission_required("receive_stock")
+@receipt_access_required
 def receipt_list(request):
     receipts = StockReceipt.objects.select_related(
         "created_by", "submitted_by", "applied_by", "supplier_record"
@@ -118,12 +140,16 @@ def receipt_list(request):
     return render(request, "inventory/receipt_list.html", {
         "receipts": receipts,
         "suppliers": suppliers,
+        "can_receive_stock": has_access(request.user, "receive_stock"),
+        "can_manage_suppliers": has_access(request.user, "receive_stock") or has_access(request.user, "manage_suppliers"),
     })
 
 
-@permission_required("receive_stock")
 @require_POST
 def supplier_create(request):
+    if not (has_access(request.user, "receive_stock") or has_access(request.user, "manage_suppliers")):
+        messages.error(request, "Access denied. Your account cannot create suppliers.")
+        return redirect("receive_stock")
     name = request.POST.get("name", "").strip()
     phone = request.POST.get("phone", "").strip()
     notes = request.POST.get("notes", "").strip()
@@ -135,10 +161,15 @@ def supplier_create(request):
     return redirect("receive_stock")
 
 
-@permission_required("receive_stock")
+@receipt_access_required
 def supplier_detail(request, supplier_id):
     supplier = get_object_or_404(Supplier, pk=supplier_id)
+    can_receive_stock = has_access(request.user, "receive_stock")
+    can_manage_suppliers = can_receive_stock or has_access(request.user, "manage_suppliers")
     if request.method == "POST":
+        if not can_manage_suppliers:
+            messages.error(request, "Access denied. Your account cannot edit suppliers.")
+            return redirect("stock_supplier_detail", supplier_id=supplier.pk)
         new_name = request.POST.get("name", "").strip()
         if not new_name:
             messages.error(request, "Supplier name cannot be empty.")
@@ -161,6 +192,8 @@ def supplier_detail(request, supplier_id):
     return render(request, "inventory/supplier_detail.html", {
         "supplier": supplier,
         "receipts": receipts,
+        "can_receive_stock": can_receive_stock,
+        "can_manage_suppliers": can_manage_suppliers,
     })
 
 
@@ -220,7 +253,7 @@ def receipt_create(request):
     return render(request, "inventory/receipt_create.html", {"suppliers": suppliers})
 
 
-@permission_required("receive_stock")
+@receipt_access_required
 def receipt_detail(request, receipt_id):
     receipt = get_object_or_404(
         StockReceipt.objects.select_related(
@@ -254,7 +287,12 @@ def receipt_detail(request, receipt_id):
                 product__selling_price__gt=0
             ).count(),
             "unpriced_products": unpriced_in_receipt(receipt),
+            "can_receive_stock": has_access(request.user, "receive_stock"),
             "can_review": has_access(request.user, "review_stock_receipts"),
+            "can_bulk_approve": (
+                has_access(request.user, "review_stock_receipts")
+                or has_access(request.user, "bulk_approve_stock_receipts")
+            ),
             "can_apply": has_access(request.user, "apply_stock_receipts"),
             "can_create_products": has_access(request.user, "create_products"),
             "can_change_cost": has_access(request.user, "change_cost_price"),
@@ -466,10 +504,15 @@ def receipt_review_line(request, receipt_id, line_id):
     return redirect("stock_receipt_detail", receipt_id=receipt.pk)
 
 
-@permission_required("review_stock_receipts")
 @require_POST
 @transaction.atomic
 def receipt_approve_all(request, receipt_id):
+    if not (
+        has_access(request.user, "review_stock_receipts")
+        or has_access(request.user, "bulk_approve_stock_receipts")
+    ):
+        messages.error(request, "Access denied. This staff account does not have the required permission.")
+        return redirect("stock_receipt_detail", receipt_id=receipt_id)
     receipt = get_object_or_404(
         StockReceipt.objects.select_for_update(),
         pk=receipt_id,

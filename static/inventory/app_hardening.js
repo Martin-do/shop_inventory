@@ -161,7 +161,12 @@
           const meta = document.createElement("small");
           meta.style.display = "block";
           meta.style.marginTop = "4px";
-          meta.textContent = `Barcode: ${cleanText(product.barcode) || "-"} | Price: ₦${Number(product.price || 0).toLocaleString()} | Stock: ${product.stock ?? 0}`;
+          const unitsPerPack = parseInt(product.units_per_pack || 0, 10);
+          const packPrice = unitsPerPack >= 2
+            ? Number(product.pack_price !== null && product.pack_price !== undefined ? product.pack_price : (Number(product.price || 0) * unitsPerPack))
+            : null;
+          const packPart = packPrice !== null ? ` | Pack (${unitsPerPack}): ₦${packPrice.toLocaleString()}` : "";
+          meta.textContent = `Barcode: ${cleanText(product.barcode) || "-"} | Unit: ₦${Number(product.price || 0).toLocaleString()}${packPart} | Stock: ${product.stock ?? 0}`;
           details.appendChild(meta);
           const button = document.createElement("button");
           button.type = "button";

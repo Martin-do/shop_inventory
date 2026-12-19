@@ -26,7 +26,7 @@ base.html: this partial adds no new access logic, only the layout around it.
     </div>
     {% endif %}
 
-    {% if perms.inventory.view_products or perms.inventory.change_selling_price or perms.inventory.receive_stock or perms.inventory.view_assigned_stocktakes %}
+    {% if perms.inventory.view_products or perms.inventory.change_selling_price or perms.inventory.receive_stock or perms.inventory.manage_suppliers or perms.inventory.review_stock_receipts or perms.inventory.bulk_approve_stock_receipts or perms.inventory.apply_stock_receipts or perms.inventory.view_assigned_stocktakes or perms.inventory.view_all_stocktake_zones or perms.inventory.create_stocktakes or perms.inventory.review_stocktake_counts or perms.inventory.approve_stocktake_counts or perms.inventory.resolve_stocktake_issues or perms.inventory.merge_stocktake_duplicates or perms.inventory.apply_stocktakes or perms.inventory.cancel_stocktakes %}
     <div class="sidebar-group">
       <div class="sidebar-group-label">Stock</div>
       {% if perms.inventory.view_products %}
@@ -36,19 +36,19 @@ base.html: this partial adds no new access logic, only the layout around it.
       </a>
       {% endif %}
       {% if perms.inventory.change_selling_price %}
-      <a href="{% url 'price_entry' %}" class="sidebar-link{% if request.resolver_match.url_name == 'price_entry' %} is-active{% endif %}">
+      <a href="{% url 'price_entry' %}" class="sidebar-link{% if request.resolver_match.url_name == 'price_entry' or request.resolver_match.url_name == 'price_review' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
         <span class="sidebar-link-text">Enter prices</span>
       </a>
       {% endif %}
-      {% if perms.inventory.receive_stock %}
-      <a href="{% url 'receive_stock' %}" class="sidebar-link{% if request.resolver_match.url_name == 'receive_stock' or request.resolver_match.url_name == 'stock_receipt_create' or request.resolver_match.url_name == 'stock_receipt_detail' %} is-active{% endif %}">
+      {% if perms.inventory.receive_stock or perms.inventory.manage_suppliers or perms.inventory.review_stock_receipts or perms.inventory.bulk_approve_stock_receipts or perms.inventory.apply_stock_receipts %}
+      <a href="{% url 'receive_stock' %}" class="sidebar-link{% if request.resolver_match.url_name == 'receive_stock' or request.resolver_match.url_name == 'stock_receipt_create' or request.resolver_match.url_name == 'stock_receipt_detail' or request.resolver_match.url_name == 'stock_supplier_detail' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6"></path><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"></path><path d="M8.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"></path><path d="M8.5 16V4"></path></svg>
         <span class="sidebar-link-text">Stock receipts</span>
       </a>
       {% endif %}
-      {% if perms.inventory.view_assigned_stocktakes %}
-      <a href="{% url 'stocktake_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'stocktake_list' or request.resolver_match.url_name == 'stocktake_detail' %} is-active{% endif %}">
+      {% if perms.inventory.view_assigned_stocktakes or perms.inventory.view_all_stocktake_zones or perms.inventory.create_stocktakes or perms.inventory.review_stocktake_counts or perms.inventory.approve_stocktake_counts or perms.inventory.resolve_stocktake_issues or perms.inventory.merge_stocktake_duplicates or perms.inventory.apply_stocktakes or perms.inventory.cancel_stocktakes %}
+      <a href="{% url 'stocktake_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'stocktake_list' or request.resolver_match.url_name == 'stocktake_detail' or request.resolver_match.url_name == 'stocktake_issues' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
         <span class="sidebar-link-text">Stocktake</span>
       </a>
@@ -56,7 +56,7 @@ base.html: this partial adds no new access logic, only the layout around it.
     </div>
     {% endif %}
 
-    {% if perms.inventory.view_sales_reports or perms.inventory.view_own_sales or perms.inventory.view_all_sales or perms.inventory.view_audit_history %}
+    {% if perms.inventory.view_sales_reports or perms.inventory.view_own_sales or perms.inventory.view_all_sales or perms.inventory.reverse_sale or perms.inventory.create_sale or perms.inventory.view_audit_history %}
     <div class="sidebar-group">
       <div class="sidebar-group-label">Insights</div>
       {% if perms.inventory.view_sales_reports %}
@@ -65,8 +65,8 @@ base.html: this partial adds no new access logic, only the layout around it.
         <span class="sidebar-link-text">Dashboard</span>
       </a>
       {% endif %}
-      {% if perms.inventory.view_own_sales or perms.inventory.view_all_sales %}
-      <a href="{% url 'sale_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'sale_list' %} is-active{% endif %}">
+      {% if perms.inventory.view_own_sales or perms.inventory.view_all_sales or perms.inventory.reverse_sale or perms.inventory.create_sale %}
+      <a href="{% url 'sale_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'sale_list' or request.resolver_match.url_name == 'sale_detail' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
         <span class="sidebar-link-text">Sales</span>
       </a>
@@ -101,7 +101,13 @@ base.html: this partial adds no new access logic, only the layout around it.
         <span class="sidebar-link-text">Staff &amp; access</span>
       </a>
       {% endif %}
-      {% if perms.inventory.manage_store_settings or perms.inventory.manage_categories %}
+      {% if perms.inventory.manage_categories and not perms.inventory.manage_store_settings %}
+      <a href="{% url 'settings_category_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'settings_category_list' or request.resolver_match.url_name == 'settings_category_update' %} is-active{% endif %}">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"></path><path d="M4 12h16"></path><path d="M4 18h10"></path></svg>
+        <span class="sidebar-link-text">Categories</span>
+      </a>
+      {% endif %}
+      {% if perms.inventory.manage_store_settings %}
       <a href="{% url 'settings_dashboard' %}" class="sidebar-link{% if request.resolver_match.url_name == 'settings_dashboard' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
         <span class="sidebar-link-text">Settings</span>

@@ -29,7 +29,9 @@ PERMISSION_SECTIONS = {
     "Inventory": [
         ("view_stock", "View stock quantities"),
         ("receive_stock", "Create and enter stock receipts"),
-        ("review_stock_receipts", "Review submitted stock receipts"),
+        ("manage_suppliers", "Create and edit saved suppliers"),
+        ("review_stock_receipts", "Review & approve stock receipt lines"),
+        ("bulk_approve_stock_receipts", "Bulk-approve stock receipt lines"),
         ("apply_stock_receipts", "Apply approved stock receipts"),
         ("adjust_stock", "Adjust stock balances"),
         ("view_stock_movements", "View stock movements"),
@@ -44,8 +46,12 @@ PERMISSION_SECTIONS = {
         ("create_stocktakes", "Create stocktake sessions"),
         ("assign_stocktake_teams", "Assign counting teams"),
         ("start_stocktakes", "Start stocktake sessions"),
-        ("review_stocktake_counts", "Review counts and request recounts"),
-        ("apply_stocktakes", "Apply opening inventory"),
+        ("review_stocktake_counts", "Review counts, flag issues & request recounts"),
+        ("approve_stocktake_counts", "Approve stocktake counts (single & bulk)"),
+        ("resolve_stocktake_issues", "Resolve flagged stocktake issues"),
+        ("merge_stocktake_duplicates", "Merge duplicate stocktake counts"),
+        ("apply_stocktakes", "Apply approved stocktake totals"),
+        ("cancel_stocktakes", "Cancel open stocktake sessions"),
     ],
     "Customers": [
         ("view_customers", "View customers"),
@@ -92,11 +98,11 @@ PRESETS = {
     },
     "storekeeper": {
         "label": "Storekeeper",
-        "permissions": {"view_products", "create_products", "edit_products", "view_stock", "receive_stock", "adjust_stock", "view_stock_movements", "manage_categories", "view_assigned_stocktakes", "count_assigned_zones", "create_products_during_stocktake", "complete_stocktake_zones"},
+        "permissions": {"view_products", "create_products", "edit_products", "view_stock", "receive_stock", "manage_suppliers", "adjust_stock", "view_stock_movements", "manage_categories", "view_assigned_stocktakes", "count_assigned_zones", "create_products_during_stocktake", "complete_stocktake_zones"},
     },
     "inventory_supervisor": {
         "label": "Inventory supervisor",
-        "permissions": {"view_products", "create_products", "edit_products", "change_selling_price", "view_cost_price", "change_cost_price", "view_stock", "receive_stock", "review_stock_receipts", "apply_stock_receipts", "adjust_stock", "view_stock_movements", "manage_categories", "view_assigned_stocktakes", "count_assigned_zones", "create_products_during_stocktake", "complete_stocktake_zones", "view_all_stocktake_zones", "create_stocktakes", "assign_stocktake_teams", "start_stocktakes", "review_stocktake_counts"},
+        "permissions": {"view_products", "create_products", "edit_products", "change_selling_price", "view_cost_price", "change_cost_price", "view_stock", "receive_stock", "manage_suppliers", "review_stock_receipts", "bulk_approve_stock_receipts", "apply_stock_receipts", "adjust_stock", "view_stock_movements", "manage_categories", "view_assigned_stocktakes", "count_assigned_zones", "create_products_during_stocktake", "complete_stocktake_zones", "view_all_stocktake_zones", "create_stocktakes", "assign_stocktake_teams", "start_stocktakes", "review_stocktake_counts", "approve_stocktake_counts", "resolve_stocktake_issues", "merge_stocktake_duplicates"},
     },
     "manager": {"label": "Manager", "permissions": set(ALL_CODENAMES) - {"assign_permissions"}},
     "owner": {"label": "Owner / system administrator", "permissions": set(ALL_CODENAMES)},
@@ -123,7 +129,9 @@ LEGACY_ROLE_PERMISSIONS = {
 
 SENSITIVE_PERMISSIONS = {
     "reverse_sale", "adjust_stock", "change_selling_price", "change_cost_price",
-    "delete_products", "apply_stock_receipts", "view_profit_information", "apply_stocktakes", "assign_permissions", "view_audit_history",
+    "delete_products", "bulk_approve_stock_receipts", "apply_stock_receipts",
+    "view_profit_information", "approve_stocktake_counts", "merge_stocktake_duplicates",
+    "apply_stocktakes", "cancel_stocktakes", "assign_permissions", "view_audit_history",
 }
 
 URL_PERMISSION_MAP = {
@@ -132,14 +140,14 @@ URL_PERMISSION_MAP = {
     "product_list": "view_products", "product_create": "create_products", "product_update": "edit_products", "product_toggle_active": "toggle_products", "product_delete": "delete_products",
     "price_entry": "change_selling_price", "price_entry_save": "change_selling_price", "price_entry_next": "change_selling_price", "price_entry_search": "change_selling_price", "price_review": "change_selling_price",
     "receive_stock": "receive_stock",
-    "stock_supplier_create": "receive_stock", "stock_supplier_detail": "receive_stock", "stock_supplier_receive": "receive_stock",
+    "stock_supplier_create": "manage_suppliers", "stock_supplier_detail": "receive_stock", "stock_supplier_receive": "receive_stock",
     "stock_receipt_create": "receive_stock", "stock_receipt_detail": "receive_stock", "stock_receipt_add_line": "receive_stock", "stock_receipt_remove_line": "receive_stock", "stock_receipt_submit": "receive_stock",
-    "stock_receipt_review_line": "review_stock_receipts", "stock_receipt_approve_all": "review_stock_receipts", "stock_receipt_apply": "apply_stock_receipts",
+    "stock_receipt_review_line": "review_stock_receipts", "stock_receipt_approve_all": "bulk_approve_stock_receipts", "stock_receipt_apply": "apply_stock_receipts",
     "stocktake_list": "view_assigned_stocktakes", "stocktake_detail": "view_assigned_stocktakes", "stocktake_create": "create_stocktakes",
     "stocktake_assign_zone": "assign_stocktake_teams", "stocktake_start": "start_stocktakes", "stocktake_count_zone": "count_assigned_zones",
     "stocktake_save_count": "count_assigned_zones", "stocktake_edit_record": "count_assigned_zones", "stocktake_remove_count": "count_assigned_zones", "stocktake_restore_count": "count_assigned_zones", "stocktake_quick_product": "create_products_during_stocktake", "stocktake_complete_zone": "complete_stocktake_zones",
-    "stocktake_submit_review": "review_stocktake_counts", "stocktake_review_count": "review_stocktake_counts", "stocktake_approve_all": "review_stocktake_counts", "stocktake_cancel": "apply_stocktakes", "stocktake_apply": "apply_stocktakes", "stocktake_split_and_apply": "apply_stocktakes",
-    "stocktake_issues": "view_assigned_stocktakes", "stocktake_flag_issue": "review_stocktake_counts", "stocktake_merge_duplicate": "review_stocktake_counts", "stocktake_resolve_issue": "count_assigned_zones",
+    "stocktake_submit_review": "review_stocktake_counts", "stocktake_review_count": "approve_stocktake_counts", "stocktake_approve_all": "approve_stocktake_counts", "stocktake_cancel": "cancel_stocktakes", "stocktake_apply": "apply_stocktakes", "stocktake_split_and_apply": "apply_stocktakes",
+    "stocktake_issues": "view_assigned_stocktakes", "stocktake_flag_issue": "review_stocktake_counts", "stocktake_merge_duplicate": "merge_stocktake_duplicates", "stocktake_resolve_issue": "resolve_stocktake_issues",
     "sale_list": "view_own_sales", "sale_detail": "view_own_sales", "sale_receipt": "view_own_sales", "sale_revert": "reverse_sale",
     "customer_list": "view_customers", "customer_create": "create_customers", "customer_update": "edit_customers",
     "reports": "view_sales_reports", "export_sales_csv": "export_sales", "export_products_csv": "export_products",
@@ -186,10 +194,10 @@ def has_access(user, codename):
 
 
 def can_view_sale(user, sale):
-    """Cashiers see their own receipts; 'view all sales' widens that to everyone's."""
-    if has_access(user, "view_all_sales"):
+    """Cashiers see their own receipts; 'view all sales' or 'reverse_sale' widens that to everyone's."""
+    if has_access(user, "view_all_sales") or has_access(user, "reverse_sale"):
         return True
-    if not has_access(user, "view_own_sales"):
+    if not (has_access(user, "view_own_sales") or has_access(user, "create_sale")):
         return False
     if sale.cashier_id and sale.cashier_id == getattr(user, "pk", None):
         return True

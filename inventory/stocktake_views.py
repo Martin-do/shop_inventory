@@ -295,8 +295,15 @@ def _stocktake_detail_context(request, session, zones, staff):
         "can_start": has_access(request.user, "start_stocktakes"),
         "can_assign": has_access(request.user, "assign_stocktake_teams"),
         "can_submit_review": has_access(request.user, "review_stocktake_counts"),
-        "can_review": has_access(request.user, "review_stocktake_counts"),
+        "can_review": (
+            has_access(request.user, "review_stocktake_counts")
+            or has_access(request.user, "approve_stocktake_counts")
+        ),
         "can_apply": has_access(request.user, "apply_stocktakes"),
+        "can_cancel": (
+            has_access(request.user, "apply_stocktakes")
+            or has_access(request.user, "cancel_stocktakes")
+        ),
         "can_view_valuation": has_access(request.user, "view_stock_valuation"),
     }
 

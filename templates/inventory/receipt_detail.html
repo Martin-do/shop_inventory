@@ -27,7 +27,7 @@
   </div>
 </section>
 
-{% if receipt.status == "draft" %}
+{% if receipt.status == "draft" and can_receive_stock %}
 <section class="panel" style="margin-bottom:18px;">
   <h2 style="margin-top:0;">Add delivered product</h2>
   <p style="color:var(--muted);font-size:13px;">Search or scan an existing product. If it is new, fill the product details. Quantities remain pending until approval.</p>
@@ -104,7 +104,7 @@
         <td>{% if line.status == "approved" %}<span class="badge badge-ok">Approved</span>{% else %}<span class="badge badge-low">Pending</span>{% endif %}</td>
         <td>{{ line.entered_by.username }}</td>
         <td style="padding-right:20px;">
-          {% if receipt.status == "draft" %}
+          {% if receipt.status == "draft" and can_receive_stock %}
           <form method="post" action="{% url 'stock_receipt_remove_line' receipt.pk line.pk %}" onsubmit="return confirm('Remove this product from the draft receipt?');">
             {% csrf_token %}<button class="button" type="submit">Remove</button>
           </form>
@@ -124,7 +124,7 @@
   </table>
 </section>
 
-{% if receipt.status == "draft" %}
+{% if receipt.status == "draft" and can_receive_stock %}
 <form method="post" action="{% url 'stock_receipt_submit' receipt.pk %}" style="margin-top:16px;">
   {% csrf_token %}
   <button class="button primary" type="submit">Submit Receipt for Approval</button>
@@ -139,7 +139,7 @@
     Some products in this receipt are part of an active stocktake. The receipt can be reviewed now, but application will be blocked until that stocktake is applied or cancelled.
   </div>
   {% endif %}
-  {% if can_review and approvable_priced_count > 0 %}
+  {% if can_bulk_approve and approvable_priced_count > 0 %}
   <form method="post" action="{% url 'stock_receipt_approve_all' receipt.pk %}" style="margin-bottom:10px;">
     {% csrf_token %}
     <button class="button" type="submit">Approve All Priced Lines ({{ approvable_priced_count }})</button>
@@ -159,7 +159,7 @@
 </section>
 {% endif %}
 
-{% if receipt.status == "draft" %}
+{% if receipt.status == "draft" and can_receive_stock %}
 <script>
 (() => {
   const input = document.getElementById("receipt-product-search");

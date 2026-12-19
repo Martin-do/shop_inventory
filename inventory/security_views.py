@@ -17,7 +17,7 @@ from .views import api_product_search as legacy_product_search
 from .views import role_required
 
 
-@role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_CASHIER])
+@role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_CASHIER, UserProfile.ROLE_STOCK_CLERK])
 def api_product_search(request):
     return legacy_product_search(request)
 

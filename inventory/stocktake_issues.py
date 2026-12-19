@@ -24,7 +24,11 @@ REVIEWER_PERMISSIONS = (
     "assign_stocktake_teams",
     "start_stocktakes",
     "review_stocktake_counts",
+    "approve_stocktake_counts",
+    "resolve_stocktake_issues",
+    "merge_stocktake_duplicates",
     "apply_stocktakes",
+    "cancel_stocktakes",
 )
 
 
@@ -45,10 +49,14 @@ def _assigned_to_zone(user, zone):
 
 
 def _can_change_count(user, zone):
-    return has_access(user, "count_assigned_zones") and (
-        _assigned_to_zone(user, zone)
-        or has_access(user, "review_stocktake_counts")
-        or has_access(user, "apply_stocktakes")
+    return (
+        (has_access(user, "count_assigned_zones") or has_access(user, "resolve_stocktake_issues"))
+        and (
+            _assigned_to_zone(user, zone)
+            or has_access(user, "review_stocktake_counts")
+            or has_access(user, "apply_stocktakes")
+            or has_access(user, "resolve_stocktake_issues")
+        )
     )
 
 
@@ -524,7 +532,8 @@ def stocktake_resolve_issue(request, count_id):
         pk=count_id,
     )
     can_review = has_access(request.user, "review_stocktake_counts")
-    if not (_can_change_count(request.user, count.zone) or can_review):
+    can_resolve = can_review or has_access(request.user, "resolve_stocktake_issues")
+    if not (_can_change_count(request.user, count.zone) or can_resolve):
         messages.error(request, "You do not have permission to update this count.")
         return redirect("stocktake_list")
 
@@ -721,7 +730,10 @@ def stocktake_resolve_issue(request, count_id):
 @require_POST
 @transaction.atomic
 def stocktake_merge_duplicate(request, session_id):
-    if not has_access(request.user, "review_stocktake_counts"):
+    if not (
+        has_access(request.user, "review_stocktake_counts")
+        or has_access(request.user, "merge_stocktake_duplicates")
+    ):
         messages.error(request, "You do not have permission to merge stocktake duplicates.")
         return redirect("stocktake_detail", session_id=session_id)
 

@@ -13,6 +13,7 @@
   </div>
 </section>
 
+{% if can_receive_stock %}
 <section class="panel" style="margin-bottom:18px;">
   <h2 style="margin-top:0;font-size:16px;">Receive new stock from {{ supplier.name }}</h2>
   <p style="color:var(--muted);font-size:13px;">Logs today's date automatically and opens a new receipt so you can enter delivered products.</p>
@@ -32,6 +33,7 @@
     <button class="button primary" type="submit">Start New Delivery &amp; Add Products</button>
   </form>
 </section>
+{% endif %}
 
 <section class="panel" style="padding:0;overflow-x:auto;margin-bottom:18px;">
   <h2 style="font-size:15px;padding:16px 20px 6px;margin:0;">Deliveries from {{ supplier.name }}</h2>
@@ -59,6 +61,7 @@
   </table>
 </section>
 
+{% if can_manage_suppliers %}
 <details class="panel" style="padding:14px 16px;">
   <summary style="cursor:pointer;font-weight:700;">Edit supplier details</summary>
   <form method="post" class="form" style="max-width:600px;margin-top:12px;">
@@ -69,4 +72,5 @@
     <button class="button" type="submit">Save Changes</button>
   </form>
 </details>
+{% endif %}
 {% endblock %}

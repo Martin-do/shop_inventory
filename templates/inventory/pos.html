@@ -47,9 +47,20 @@
   </div>
 
   <aside class="checkout panel" style="padding: 22px;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
       <h3 style="font-size: 17px; font-weight: 600;">Summary</h3>
-      <button type="button" id="mute-toggle" class="button" style="padding: 5px 10px; font-size: 12px; min-height: auto;">🔊 Mute</button>
+      <div style="display: flex; gap: 6px; align-items: center;">
+        <button type="button" id="quick-print-toggle" class="button" title="Print receipt in the background and stay on POS (best with browser silent/kiosk printing)" style="padding: 5px 10px; font-size: 12px; min-height: auto;">🖨️ Quick print: Off</button>
+        <button type="button" id="mute-toggle" class="button" style="padding: 5px 10px; font-size: 12px; min-height: auto;">🔊 Mute</button>
+      </div>
+    </div>
+
+    <div id="last-sale-print-bar" style="display: none; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-tint); border: 1px solid #cde4dc; font-size: 12.5px;">
+      <div style="font-weight: 700; color: var(--ink);" id="last-sale-print-title">Sale completed</div>
+      <div style="display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
+        <button type="button" id="btn-reprint-last" class="button" style="padding: 4px 10px; font-size: 12px; min-height: auto;">Reprint</button>
+        <a id="link-open-last-receipt" href="#" class="button" style="padding: 4px 10px; font-size: 12px; min-height: auto;">Open Receipt</a>
+      </div>
     </div>
 
     <div class="summary-breakdown" style="margin: 8px 0; border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px;">
@@ -331,6 +342,87 @@
   const cartBody = document.getElementById("cart-table-body");
   let userManuallySetAmountPaid = false;
 
+  function getCartItemPrices(item) {
+    const unitsPerPack = parseInt(item.units_per_pack || 0, 10);
+    const catalogMatch = productCatalog.find(p => p.barcode === item.barcode);
+    const effectiveUnitsPerPack = unitsPerPack >= 2
+      ? unitsPerPack
+      : parseInt(catalogMatch?.units_per_pack || 0, 10);
+    const unitPrice = item.unit_price !== undefined && item.unit_price !== null
+      ? parseFloat(item.unit_price)
+      : (catalogMatch ? parseFloat(catalogMatch.price) : (item.sale_unit === "pack" && effectiveUnitsPerPack ? parseFloat(item.price) / effectiveUnitsPerPack : parseFloat(item.price)));
+    let packPrice = null;
+    if (effectiveUnitsPerPack >= 2) {
+      if (item.pack_price !== undefined && item.pack_price !== null) {
+        packPrice = parseFloat(item.pack_price);
+      } else if (catalogMatch && catalogMatch.pack_price !== undefined && catalogMatch.pack_price !== null) {
+        packPrice = parseFloat(catalogMatch.pack_price);
+      } else {
+        packPrice = unitPrice * effectiveUnitsPerPack;
+      }
+    }
+    return { unitsPerPack: effectiveUnitsPerPack, unitPrice, packPrice };
+  }
+
+  function formatNairaShort(amount) {
+    const value = Number(amount || 0);
+    return "₦" + value.toLocaleString('en-US', {
+      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      maximumFractionDigits: 2
+    });
+  }
+
+  function toggleCartItemUnit(index, targetUnit) {
+    if (index < 0 || index >= localCart.length) return;
+    const item = localCart[index];
+    const currentUnit = item.sale_unit || "unit";
+    if (targetUnit === currentUnit) return;
+    if (targetUnit !== "unit" && targetUnit !== "pack") return;
+
+    const { unitsPerPack, unitPrice, packPrice } = getCartItemPrices(item);
+    if (targetUnit === "pack" && unitsPerPack < 2) {
+      alert(`${item.name} is not configured for pack sales. Set Units per pack on the product first.`);
+      return;
+    }
+
+    const saleQty = parseInt(item.quantity || 0, 10) || 1;
+    const targetPrice = targetUnit === "pack" ? packPrice : unitPrice;
+    const existingIndex = localCart.findIndex((row, rowIdx) =>
+      rowIdx !== index && row.barcode === item.barcode && (row.sale_unit || "unit") === targetUnit
+    );
+    const mergedQty = existingIndex >= 0
+      ? (parseInt(localCart[existingIndex].quantity || 0, 10) + saleQty)
+      : saleQty;
+    const newBase = targetUnit === "pack" ? mergedQty * unitsPerPack : mergedQty;
+    const otherBase = localCart.reduce((sum, row, rowIdx) => {
+      if (rowIdx === index || rowIdx === existingIndex || row.barcode !== item.barcode) return sum;
+      return sum + cartBaseUnits(row);
+    }, 0);
+    const stock = item.stock !== undefined ? parseInt(item.stock, 10) : 999;
+    if (otherBase + newBase > stock) {
+      alert(`Only ${stock} base units of ${item.name} are in stock.`);
+      return;
+    }
+
+    if (existingIndex >= 0) {
+      localCart[existingIndex].quantity = mergedQty;
+      localCart[existingIndex].base_quantity = newBase;
+      localCart[existingIndex].price = targetPrice;
+      localCart[existingIndex].unit_price = unitPrice;
+      localCart[existingIndex].pack_price = packPrice;
+      localCart[existingIndex].units_per_pack = unitsPerPack >= 2 ? unitsPerPack : null;
+      localCart.splice(index, 1);
+    } else {
+      item.sale_unit = targetUnit;
+      item.price = targetPrice;
+      item.unit_price = unitPrice;
+      item.pack_price = packPrice;
+      item.units_per_pack = unitsPerPack >= 2 ? unitsPerPack : null;
+      item.base_quantity = targetUnit === "pack" ? saleQty * unitsPerPack : saleQty;
+    }
+    saveCartState();
+  }
+
   function renderCart() {
     cartBody.innerHTML = "";
     if (localCart.length === 0) {
@@ -343,11 +435,18 @@
     let subtotal = 0;
     localCart.forEach((item, index) => {
       const saleUnit = item.sale_unit || "unit";
-      const unitsPerPack = parseInt(item.units_per_pack || 0, 10);
+      const { unitsPerPack, unitPrice, packPrice } = getCartItemPrices(item);
       const saleQuantity = parseInt(item.quantity || 0, 10);
       const baseQuantity = item.base_quantity !== undefined ? parseInt(item.base_quantity, 10) : (saleUnit === "pack" && unitsPerPack ? saleQuantity * unitsPerPack : saleQuantity);
       const lineTotal = item.price * saleQuantity;
       subtotal += lineTotal;
+
+      const unitToggleHtml = unitsPerPack >= 2
+        ? `<div role="group" aria-label="Sell as unit or pack" style="display:inline-flex;gap:4px;margin-top:6px;flex-wrap:wrap;">
+            <button type="button" onclick="toggleCartItemUnit(${index}, 'unit')" aria-pressed="${saleUnit === 'unit'}" style="font-size:11.5px;font-weight:700;padding:3px 9px;min-height:auto;border-radius:999px;cursor:pointer;border:1px solid ${saleUnit === 'unit' ? 'var(--accent)' : 'var(--line-strong)'};background:${saleUnit === 'unit' ? 'var(--accent)' : 'transparent'};color:${saleUnit === 'unit' ? '#fff' : 'var(--ink)'};">Unit ${formatNairaShort(unitPrice)}</button>
+            <button type="button" onclick="toggleCartItemUnit(${index}, 'pack')" aria-pressed="${saleUnit === 'pack'}" style="font-size:11.5px;font-weight:700;padding:3px 9px;min-height:auto;border-radius:999px;cursor:pointer;border:1px solid ${saleUnit === 'pack' ? 'var(--accent)' : 'var(--line-strong)'};background:${saleUnit === 'pack' ? 'var(--accent)' : 'transparent'};color:${saleUnit === 'pack' ? '#fff' : 'var(--ink)'};">Pack (${unitsPerPack}) ${formatNairaShort(packPrice)}</button>
+          </div>`
+        : '';
 
       const tr = document.createElement("tr");
       tr.style.fontSize = "15px";
@@ -360,6 +459,7 @@
           <span style="font-size: 16px; font-weight: 600; color: var(--ink);">${esc(item.name)}</span>
           ${item.variant ? `<br><span style="font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--accent-tint); padding: 2px 7px; border-radius: 5px; display: inline-block; margin-top: 4px;">${esc(item.variant)}</span>` : ''}
           <br><small style="margin-top: 4px; font-size: 11.5px;">${esc(item.barcode)}</small>
+          ${unitToggleHtml ? `<br>${unitToggleHtml}` : ''}
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; vertical-align: middle; text-align: center;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
@@ -477,9 +577,11 @@
       return false;
     }
     const baseQuantity = saleUnit === "pack" ? qty * unitsPerPack : qty;
-    const price = saleUnit === "pack"
-      ? parseFloat(product.pack_price !== null && product.pack_price !== undefined ? product.pack_price : (parseFloat(product.price) * unitsPerPack))
-      : parseFloat(product.price);
+    const unitPrice = parseFloat(product.price);
+    const packPrice = unitsPerPack >= 2
+      ? parseFloat(product.pack_price !== null && product.pack_price !== undefined ? product.pack_price : (unitPrice * unitsPerPack))
+      : null;
+    const price = saleUnit === "pack" ? packPrice : unitPrice;
     const existingIndex = localCart.findIndex(item =>
       item.barcode === product.barcode && (item.sale_unit || "unit") === saleUnit
     );
@@ -494,7 +596,9 @@
       localCart[existingIndex].quantity = parseInt(localCart[existingIndex].quantity || 0, 10) + qty;
       localCart[existingIndex].base_quantity = existingBase + baseQuantity;
       localCart[existingIndex].price = price;
-      localCart[existingIndex].units_per_pack = unitsPerPack || null;
+      localCart[existingIndex].unit_price = unitPrice;
+      localCart[existingIndex].pack_price = packPrice;
+      localCart[existingIndex].units_per_pack = unitsPerPack >= 2 ? unitsPerPack : null;
       localCart[existingIndex].stock = stock;
     } else {
       localCart.push({
@@ -503,10 +607,12 @@
         name: product.name,
         variant: product.variant || "",
         price: price,
+        unit_price: unitPrice,
+        pack_price: packPrice,
         quantity: qty,
         sale_unit: saleUnit,
         base_quantity: baseQuantity,
-        units_per_pack: unitsPerPack || null,
+        units_per_pack: unitsPerPack >= 2 ? unitsPerPack : null,
         stock: stock,
         image_url: product.image_url || null
       });
@@ -599,6 +705,78 @@
   const confirmModal = document.getElementById("checkout-confirm-modal");
   const btnModalConfirm = document.getElementById("btn-modal-confirm");
   const btnModalCancel = document.getElementById("btn-modal-cancel");
+  const QUICK_PRINT_KEY = "pos_quick_print";
+  const quickPrintToggle = document.getElementById("quick-print-toggle");
+  const lastSalePrintBar = document.getElementById("last-sale-print-bar");
+  const lastSalePrintTitle = document.getElementById("last-sale-print-title");
+  const btnReprintLast = document.getElementById("btn-reprint-last");
+  const linkOpenLastReceipt = document.getElementById("link-open-last-receipt");
+  let lastCompletedSaleId = null;
+
+  function isQuickPrintEnabled() {
+    try { return localStorage.getItem(QUICK_PRINT_KEY) === "1"; } catch (_) { return false; }
+  }
+
+  function renderQuickPrintToggle() {
+    if (!quickPrintToggle) return;
+    const on = isQuickPrintEnabled();
+    quickPrintToggle.innerText = on ? "⚡ Quick print: On" : "🖨️ Quick print: Off";
+    quickPrintToggle.classList.toggle("primary", on);
+  }
+
+  if (quickPrintToggle) {
+    renderQuickPrintToggle();
+    quickPrintToggle.addEventListener("click", () => {
+      const next = !isQuickPrintEnabled();
+      try { localStorage.setItem(QUICK_PRINT_KEY, next ? "1" : "0"); } catch (_) {}
+      renderQuickPrintToggle();
+    });
+  }
+
+  function changeDueForDisplay(amountPaid, subtotal, discount, taxRate) {
+    const taxable = Math.max(0, subtotal - discount);
+    const total = taxable + (taxable * (taxRate / 100));
+    const change = Math.max(0, amountPaid - total);
+    return "₦" + change.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function resetCheckoutInputsAfterQuickSale() {
+    if (toggleDiscount && toggleDiscount.checked) {
+      toggleDiscount.checked = false;
+      if (discountWrapper) discountWrapper.style.display = "none";
+    }
+    discountInput.value = "0.00";
+    const customerSelect = document.getElementById("id_customer");
+    if (customerSelect) customerSelect.value = "";
+    userManuallySetAmountPaid = false;
+    updateCheckoutSummary();
+  }
+
+  function triggerBackgroundReceiptPrint(saleId, receiptNumber, changeText) {
+    lastCompletedSaleId = saleId;
+    if (lastSalePrintBar && lastSalePrintTitle && linkOpenLastReceipt) {
+      lastSalePrintTitle.innerText = `Receipt ${receiptNumber || ('#' + saleId)} sent to printer` + (changeText ? ` · Change: ${changeText}` : "");
+      linkOpenLastReceipt.href = `/sales/${saleId}/receipt/`;
+      lastSalePrintBar.style.display = "block";
+    }
+    let frame = document.getElementById("pos-silent-print-frame");
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.id = "pos-silent-print-frame";
+      frame.setAttribute("aria-hidden", "true");
+      frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;";
+      document.body.appendChild(frame);
+    }
+    frame.src = `/sales/${saleId}/receipt/?autoprint=1&embed=1&t=${Date.now()}`;
+  }
+
+  if (btnReprintLast) {
+    btnReprintLast.addEventListener("click", () => {
+      if (lastCompletedSaleId) {
+        triggerBackgroundReceiptPrint(lastCompletedSaleId, null, "");
+      }
+    });
+  }
 
   function openCheckoutConfirmModal() {
     if (localCart.length === 0) {
@@ -702,7 +880,15 @@
           const result = data.synced[0];
           localCart = [];
           saveCartState();
-          window.location.href = `/sales/${result.sale_id}/receipt/`;
+          if (typeof playSound === 'function') playSound('success');
+          if (isQuickPrintEnabled()) {
+            resetCheckoutInputsAfterQuickSale();
+            triggerBackgroundReceiptPrint(result.sale_id, result.server_receipt, changeDueForDisplay(amountPaid, subtotal, discount, taxRate));
+            refreshCatalog();
+            if (barcodeInput) barcodeInput.focus();
+            return;
+          }
+          window.location.href = `/sales/${result.sale_id}/receipt/?autoprint=1`;
           return;
         }
 

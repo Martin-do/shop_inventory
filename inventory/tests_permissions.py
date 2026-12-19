@@ -43,7 +43,7 @@ class GranularPermissionTests(TestCase):
         response = self.client.get(reverse("settings_staff_update", args=[self.cashier.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Individual permissions")
-        self.assertContains(response, "Apply opening inventory")
+        self.assertContains(response, "Apply approved stocktake totals")
 
     def test_permission_editor_explains_each_capability(self):
         self.client.force_login(self.owner)
@@ -284,3 +284,94 @@ class EnforcedPermissionTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(res.status_code, 403)
+
+    def test_create_sale_without_view_own_sales_can_open_own_receipt_only(self):
+        from .tests import grant
+        user = User.objects.create_user("pos-only-cashier", password="pw")
+        grant(user, "access_pos", "create_sale")
+        self.client.force_login(user)
+
+        res = self.client.post(
+            reverse("api_sync_offline"),
+            json.dumps({"sales": [{"temp_receipt": "T-OWN-RCPT", "items": [{"barcode": "9111", "quantity": 1}], "amount_paid": 1000}]}),
+            content_type="application/json",
+        )
+        sale_id = res.json()["synced"][0]["sale_id"]
+        self.assertEqual(self.client.get(reverse("sale_receipt", args=[sale_id])).status_code, 200)
+        self.assertEqual(self.client.get(reverse("sale_receipt", args=[self.owners_sale.pk])).status_code, 302)
+
+    def test_receipt_reviewer_without_receive_stock_can_open_receipts_and_storekeeper_sees_categories(self):
+        from .models import StockReceipt
+        from .tests import grant
+
+        receipt = StockReceipt.objects.create(reference="DEL-100", supplier="Fidson", created_by=self.owner)
+        reviewer = User.objects.create_user("receipt-approver", password="pw")
+        grant(reviewer, "review_stock_receipts", "apply_stock_receipts")
+        self.client.force_login(reviewer)
+        self.assertEqual(self.client.get(reverse("receive_stock")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("stock_receipt_detail", args=[receipt.pk])).status_code, 200)
+
+        self._staff("keeper-1", "storekeeper")
+        prod_page = self.client.get(reverse("product_list"))
+        self.assertEqual(prod_page.status_code, 200)
+        self.assertContains(prod_page, f'href="{reverse("settings_category_list")}"')
+        self.assertNotContains(prod_page, f'href="{reverse("settings_dashboard")}"')
+
+    def test_granular_approval_permissions_allow_individual_actions(self):
+        from .models import StockReceipt, StockReceiptLine
+        from .stocktake_models import StocktakeCount, StocktakeSession, StocktakeZone
+        from .tests import grant
+
+        # bulk_approve_stock_receipts alone can bulk-approve a submitted receipt
+        receipt = StockReceipt.objects.create(
+            reference="BULK-1", supplier="Fidson", created_by=self.owner, status=StockReceipt.STATUS_SUBMITTED
+        )
+        line = StockReceiptLine.objects.create(
+            receipt=receipt, product=self.product, quantity_received=4, entered_by=self.owner
+        )
+        bulk_user = User.objects.create_user("bulk-receipt-user", password="pw")
+        grant(bulk_user, "bulk_approve_stock_receipts")
+        self.client.force_login(bulk_user)
+        res = self.client.post(reverse("stock_receipt_approve_all", args=[receipt.pk]))
+        self.assertEqual(res.status_code, 302)
+        line.refresh_from_db()
+        self.assertEqual(line.status, StockReceiptLine.STATUS_APPROVED)
+
+        # approve_stocktake_counts alone can bulk-approve stocktake counts
+        session = StocktakeSession.objects.create(
+            name="Approve Check", created_by=self.owner, status=StocktakeSession.STATUS_REVIEW
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Main", is_complete=True)
+        count = StocktakeCount.objects.create(
+            session=session, zone=zone, product=self.product, good_quantity=5, counted_by=self.owner
+        )
+        approver = User.objects.create_user("st-approver", password="pw")
+        grant(approver, "approve_stocktake_counts")
+        self.client.force_login(approver)
+        res = self.client.post(reverse("stocktake_approve_all", args=[session.pk]))
+        self.assertEqual(res.status_code, 302)
+        count.refresh_from_db()
+        self.assertEqual(count.status, StocktakeCount.STATUS_APPROVED)
+
+        # cancel_stocktakes alone can cancel an open stocktake session
+        canceller = User.objects.create_user("st-canceller", password="pw")
+        grant(canceller, "cancel_stocktakes")
+        self.client.force_login(canceller)
+        res = self.client.post(reverse("stocktake_cancel", args=[session.pk]), {"reason": "Opened by mistake"})
+        self.assertEqual(res.status_code, 302)
+        session.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_CANCELLED)
+
+        # manage_suppliers alone can create a saved supplier
+        supplier_mgr = User.objects.create_user("sup-mgr", password="pw")
+        grant(supplier_mgr, "manage_suppliers")
+        self.client.force_login(supplier_mgr)
+        res = self.client.post(reverse("stock_supplier_create"), {"name": "Emzor Pharma"})
+        self.assertEqual(res.status_code, 302)
+
+    def test_pos_page_includes_cart_unit_pack_toggle(self):
+        self._staff("till-toggle", "cashier")
+        res = self.client.get(reverse("pos"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "function toggleCartItemUnit(")
+        self.assertContains(res, "Sell as unit or pack")

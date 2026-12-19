@@ -5,7 +5,7 @@
 <section class="heading">
   <div>
     <h1>Sales</h1>
-    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">{% if perms.inventory.view_all_sales %}Every completed and reverted sale.{% else %}Sales completed on your own account.{% endif %}</p>
+    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">{% if can_view_all_sales %}Every completed and reverted sale.{% else %}Sales completed on your own account.{% endif %}</p>
   </div>
 </section>
 
@@ -28,7 +28,14 @@
         <td style="color: var(--muted);">{{ sale.customer.name|default:"-" }}</td>
         <td style="font-weight: 600;">₦{{ sale.total|intcomma }}</td>
         <td>{% if sale.status == 'reverted' %}<span class="badge badge-danger">Reverted</span>{% else %}<span class="badge badge-ok">Completed</span>{% endif %}</td>
-        <td style="padding-right: 20px;"><a class="button" href="{% url 'sale_receipt' sale.pk %}">View / Print</a></td>
+        <td style="padding-right: 20px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <a class="button" href="{% url 'sale_receipt' sale.pk %}">View / Print</a>
+            {% if can_reverse_sale and sale.status == 'completed' %}
+              <a class="button danger" href="{% url 'sale_receipt' sale.pk %}?reverse=1">Refund / Reverse</a>
+            {% endif %}
+          </div>
+        </td>
       </tr>
       {% empty %}
       <tr><td colspan="7" style="padding: 24px 20px; color: var(--muted);">No sales match the selected filters.</td></tr>

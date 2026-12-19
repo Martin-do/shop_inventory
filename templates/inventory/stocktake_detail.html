@@ -172,7 +172,7 @@
 </section>
 {% endif %}
 
-{% if can_apply and session.status != 'applied' and session.status != 'cancelled' %}
+{% if can_cancel and session.status != 'applied' and session.status != 'cancelled' %}
 <section class="stocktake-section">
   <details class="panel" style="padding: 14px 16px;">
     <summary style="cursor: pointer; font-weight: 700; color: var(--danger);">Cancel stocktake</summary>

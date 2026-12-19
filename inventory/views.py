@@ -11,6 +11,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from .access_control import can_view_sale, has_access, is_granularly_configured
@@ -115,7 +116,10 @@ def dashboard(request):
         has_access(request.user, code)
         for code in ("view_assigned_stocktakes", "view_all_stocktake_zones", "review_stocktake_counts", "apply_stocktakes")
     )
-    can_open_receipts = has_access(request.user, "receive_stock")
+    can_open_receipts = any(
+        has_access(request.user, code)
+        for code in ("receive_stock", "review_stock_receipts", "apply_stock_receipts")
+    )
     can_change_selling_price = has_access(request.user, "change_selling_price")
 
     open_sessions = (
@@ -196,7 +200,7 @@ def dashboard(request):
     context = {
         "product_count": len(products),
         "low_stock_count": sum(1 for product in products if product.is_low_stock),
-        "sale_count": Sale.objects.count(),
+        "sale_count": Sale.objects.filter(status=Sale.STATUS_COMPLETED).count(),
         "stock_value": sum(stock_values, Decimal("0.00")),
         "can_view_valuation": can_view_valuation,
         "can_open_stocktakes": can_open_stocktakes,
@@ -250,6 +254,16 @@ def product_list(request):
             "products": products,
             "query": query,
             "pending_stocktake_session": pending_session,
+            "can_create_products": has_access(request.user, "create_products"),
+            "can_edit_products": has_access(request.user, "edit_products"),
+            "can_toggle_products": has_access(request.user, "toggle_products"),
+            "can_delete_products": has_access(request.user, "delete_products"),
+            "can_change_selling_price": has_access(request.user, "change_selling_price"),
+            "can_open_receipts": any(
+                has_access(request.user, code)
+                for code in ("receive_stock", "review_stock_receipts", "apply_stock_receipts")
+            ),
+            "can_view_stock": has_access(request.user, "view_stock"),
         },
     )
 
@@ -507,6 +521,7 @@ def pos_checkout(request):
             note=f"Sale #{sale.pk} | {line['sale_quantity']} {line['sale_unit']}(s)",
         )
     request.session["cart"] = {}
+    request.session["autoprint_sale_id"] = sale.pk
     messages.success(request, f"Sale #{sale.pk} completed. Change: {sale.change_due}.")
     return redirect("sale_receipt", sale_id=sale.pk)
 
@@ -520,8 +535,10 @@ def sale_list(request):
     it or answer a customer's question about it.
     """
     sales = Sale.objects.select_related("customer").order_by("-created_at")
-    if not has_access(request.user, "view_all_sales"):
-        if has_access(request.user, "view_own_sales"):
+    can_view_all_sales = has_access(request.user, "view_all_sales") or has_access(request.user, "reverse_sale")
+    can_reverse_sale = has_access(request.user, "reverse_sale")
+    if not can_view_all_sales:
+        if has_access(request.user, "view_own_sales") or has_access(request.user, "create_sale"):
             sales = sales.filter(
                 Q(cashier=request.user) | Q(cashier__isnull=True, cashier_name__in=[
                     request.user.get_full_name(), request.user.username,
@@ -546,6 +563,8 @@ def sale_list(request):
     return render(request, "inventory/sale_list.html", {
         "page_obj": page_obj, "query": query, "selected_status": status,
         "status_choices": Sale.STATUS_CHOICES,
+        "can_view_all_sales": can_view_all_sales,
+        "can_reverse_sale": can_reverse_sale,
     })
 
 
@@ -554,8 +573,12 @@ def sale_detail(request, sale_id):
     sale = get_object_or_404(Sale.objects.prefetch_related("items__product"), pk=sale_id)
     if not can_view_sale(request.user, sale):
         messages.error(request, "You can only open sales recorded by your own account.")
-        return redirect("pos")
-    return render(request, "inventory/sale_detail.html", {"sale": sale})
+        return redirect("pos" if has_access(request.user, "access_pos") else "sale_list")
+    return render(request, "inventory/sale_detail.html", {
+        "sale": sale,
+        "can_reverse_sale": has_access(request.user, "reverse_sale"),
+        "can_access_pos": has_access(request.user, "access_pos"),
+    })
 
 
 @role_required([UserProfile.ROLE_ADMIN])
@@ -738,18 +761,32 @@ def customer_update(request, pk):
     return render(request, "inventory/customer_form.html", {"form": form, "title": "Edit Customer"})
 
 
+@xframe_options_sameorigin
 @role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_CASHIER])
 def sale_receipt(request, sale_id):
     sale = get_object_or_404(Sale.objects.prefetch_related("items__product"), pk=sale_id)
     if not can_view_sale(request.user, sale):
         messages.error(request, "You can only open receipts for sales recorded by your own account.")
-        return redirect("pos")
+        return redirect("pos" if has_access(request.user, "access_pos") else "sale_list")
     settings = StoreSettings.get_solo()
     subtotal = sum(item.line_total for item in sale.items.all())
+    session_autoprint = request.session.pop("autoprint_sale_id", None) == sale.pk
+    should_autoprint = sale.status == Sale.STATUS_COMPLETED and (
+        request.GET.get("autoprint") == "1" or session_autoprint
+    )
     return render(request, "inventory/sale_receipt.html", {
         "sale": sale,
         "settings": settings,
         "subtotal": subtotal,
+        "should_autoprint": should_autoprint,
+        "is_embed": request.GET.get("embed") == "1",
+        "open_reversal": request.GET.get("reverse") == "1",
+        "can_reverse_sale": has_access(request.user, "reverse_sale"),
+        "can_access_pos": has_access(request.user, "access_pos"),
+        "can_view_sales_list": any(
+            has_access(request.user, code)
+            for code in ("view_own_sales", "view_all_sales", "reverse_sale", "create_sale")
+        ),
     })
 
 

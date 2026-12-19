@@ -6,15 +6,16 @@
     <h1>Stock Receipts</h1>
     <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Pick a saved supplier whenever a delivery arrives, enter the products, then review and apply to update live stock.</p>
   </div>
-  <a class="button" href="{% url 'stock_receipt_create' %}">Custom Receipt</a>
+  {% if can_receive_stock %}<a class="button" href="{% url 'stock_receipt_create' %}">Custom Receipt</a>{% endif %}
 </section>
 
 <section class="panel" style="margin-bottom:20px;">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
     <div>
       <h2 style="margin:0;font-size:17px;">Suppliers</h2>
-      <p style="margin:2px 0 0;color:var(--muted);font-size:13px;">Suppliers stay saved here. Click <strong>Receive stock</strong> on a supplier whenever new goods arrive.</p>
+      <p style="margin:2px 0 0;color:var(--muted);font-size:13px;">Suppliers stay saved here.{% if can_receive_stock %} Click <strong>Receive stock</strong> on a supplier whenever new goods arrive.{% endif %}</p>
     </div>
+    {% if can_manage_suppliers %}
     <details>
       <summary class="button primary" style="cursor:pointer;">+ Add Supplier</summary>
       <form method="post" action="{% url 'stock_supplier_create' %}" class="panel form" style="margin-top:10px;min-width:280px;">
@@ -25,6 +26,7 @@
         <button class="button primary" type="submit">Save Supplier</button>
       </form>
     </details>
+    {% endif %}
   </div>
 
   {% if suppliers %}
@@ -42,10 +44,12 @@
         {% if sup.last_receipt_at %}Last delivery: {{ sup.last_receipt_at|date:"M j, Y" }}{% else %}No deliveries recorded yet{% endif %}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px;">
+        {% if can_receive_stock %}
         <form method="post" action="{% url 'stock_supplier_receive' sup.pk %}" style="margin:0;">
           {% csrf_token %}
           <button class="button primary" type="submit" style="min-height:36px;padding:6px 12px;">Receive stock</button>
         </form>
+        {% endif %}
         {% if sup.open_draft %}
           <a class="button" href="{% url 'stock_receipt_detail' sup.open_draft.pk %}" style="min-height:36px;padding:6px 12px;">Resume draft</a>
         {% endif %}
