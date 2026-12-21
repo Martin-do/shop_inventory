@@ -105,18 +105,40 @@ def trigger_manual_backup(request):
 
 @role_required([UserProfile.ROLE_ADMIN])
 def reports(request):
-    completed_sales = Sale.objects.filter(status=Sale.STATUS_COMPLETED)
-    completed_items = SaleItem.objects.filter(sale__status=Sale.STATUS_COMPLETED)
-    reverted_sales = Sale.objects.filter(status=Sale.STATUS_REVERTED)
+    import datetime
+    from .daily_close_service import compute_reports_analytics
+
+    period = request.GET.get("period", "30d").strip()
+    raw_start = request.GET.get("start", "").strip()
+    raw_end = request.GET.get("end", "").strip()
+    start_date = None
+    end_date = None
+    if raw_start and raw_end:
+        try:
+            start_date = datetime.date.fromisoformat(raw_start)
+            end_date = datetime.date.fromisoformat(raw_end)
+        except ValueError:
+            start_date = None
+            end_date = None
+
+    analytics = compute_reports_analytics(period=period, start_date=start_date, end_date=end_date)
+    can_view_profit = has_access(request.user, "view_profit_information")
+    can_view_valuation = has_access(request.user, "view_stock_valuation")
+    can_open_daily_close = has_access(request.user, "view_daily_close") or has_access(request.user, "perform_daily_close")
+
+    products = list(Product.objects.with_stock().filter(is_active=True))
+    low_stock_count = sum(1 for p in products if p.is_low_stock)
+    stock_value = sum((p.stock_valuation for p in products), Decimal("0.00")) if can_view_valuation else None
+
     context = {
-        "sales_total": completed_sales.aggregate(total=Sum("total"))["total"] or Decimal("0.00"),
-        "sales_count": completed_sales.count(),
-        "items_sold": completed_items.aggregate(total=Sum("quantity"))["total"] or 0,
-        "reverted_sales_count": reverted_sales.count(),
-        "reverted_sales_total": reverted_sales.aggregate(total=Sum("total"))["total"] or Decimal("0.00"),
-        "top_products": completed_items.values("product__name").annotate(
-            quantity=Sum("quantity"), sales=Sum("line_total"), rows=Count("id")
-        ).order_by("-quantity")[:10],
+        **analytics,
+        "low_stock_count": low_stock_count,
+        "stock_value": stock_value,
+        "can_view_profit": can_view_profit,
+        "can_view_valuation": can_view_valuation,
+        "can_open_daily_close": can_open_daily_close,
+        "start_str": analytics["range_start"].isoformat() if analytics["range_start"] else "",
+        "end_str": analytics["range_end"].isoformat() if analytics["range_end"] else "",
     }
     return render(request, "inventory/reports.html", context)
 

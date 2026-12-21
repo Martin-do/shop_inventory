@@ -2,7 +2,7 @@
 <html>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #16231e; background: #f6f8f7; padding: 20px;">
   <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #d9e2de; border-radius: 10px; padding: 24px;">
-    <h2 style="margin: 0 0 4px;">{{ store_name }} — Close of Business</h2>
+    <h2 style="margin: 0 0 4px;">{{ store_name }} — {% if notification_kind == 'reconciliation' %}Reconciliation Update{% elif notification_kind == 'refresh' %}Updated Daily Summary{% else %}Close of Business{% endif %}</h2>
     <p style="margin: 0 0 18px; color: #5b6e66; font-size: 13px;">{{ date_label }} · {{ trigger_label }}</p>
 
     <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 18px;">

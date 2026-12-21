@@ -413,3 +413,86 @@ class DailyCloseAggregationAndPermissionsTests(TestCase):
             self.assertEqual(unsub_resp.status_code, 200)
             sub.refresh_from_db()
             self.assertFalse(sub.is_active)
+
+    def test_reconciliation_update_notification_checkbox_and_silent_mode(self):
+        store = StoreSettings.get_solo()
+        store.eod_notify_email_enabled = True
+        store.eod_site_base_url = "https://shop.test"
+        store.save()
+
+        midday = timezone.make_aware(datetime.datetime(2026, 12, 20, 12, 0), self.tz)
+        self._sale_at(midday, self.cashier, "5000.00", items=[(self.product_a, 1, "5000.00", "5000.00")])
+
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            close_business_day(self.business_date, actor=self.manager, notify=True)
+            mail.outbox.clear()
+
+            # Checkbox unchecked -> saves silently
+            self.client.force_login(self.manager)
+            self.client.post(
+                reverse("daily_close_submit", args=[self.business_date.isoformat()]),
+                {"action": "update_reconciliation", "counted_cash": "4800.00", "notes": "Recounting"},
+            )
+            self.assertEqual(len(mail.outbox), 0)
+            dc = DailyClose.objects.get(business_date=self.business_date)
+            self.assertEqual(dc.counted_cash, Decimal("4800.00"))
+            self.assertEqual(dc.cash_variance, Decimal("-200.00"))
+
+            # Checkbox checked -> sends clearly labeled Reconciliation Update
+            self.client.post(
+                reverse("daily_close_submit", args=[self.business_date.isoformat()]),
+                {"action": "update_reconciliation", "counted_cash": "4950.00", "notes": "Final count", "notify_staff": "1"},
+            )
+            self.assertEqual(len(mail.outbox), 2)
+            self.assertIn("Reconciliation Update", mail.outbox[0].subject)
+            self.assertIn("4950.00", mail.outbox[0].body)
+            self.assertTrue(
+                StaffNotification.objects.filter(
+                    recipient=self.manager,
+                    title__startswith="Reconciliation Update:",
+                ).exists()
+            )
+
+        # Detail template has the checkbox checked by default
+        detail = self.client.get(reverse("daily_close_detail", args=[self.business_date.isoformat()]))
+        self.assertContains(detail, 'name="notify_staff" value="1" checked')
+
+    def test_reports_and_daily_close_visual_analytics(self):
+        midday = timezone.make_aware(datetime.datetime(2026, 12, 20, 14, 0), self.tz)
+        prev_day = timezone.make_aware(datetime.datetime(2026, 12, 19, 10, 0), self.tz)
+        self._sale_at(prev_day, self.cashier, "2500.00", items=[(self.product_b, 1, "2500.00", "2500.00")])
+        self._sale_at(midday, self.cashier, "5000.00", items=[(self.product_a, 1, "5000.00", "5000.00")])
+
+        admin = _make_user(
+            "reports_admin",
+            codes=[
+                "view_sales_reports", "view_daily_close", "perform_daily_close",
+                "view_profit_information", "view_stock_valuation",
+            ],
+        )
+        self.client.force_login(admin)
+
+        list_resp = self.client.get(reverse("daily_close_list"))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, "14-Day Sales Trend")
+
+        detail_resp = self.client.get(reverse("daily_close_detail", args=[self.business_date.isoformat()]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "Sales by Category")
+        self.assertContains(detail_resp, "Peak hour")
+        self.assertContains(detail_resp, "+100.0% vs prev day")
+
+        reports_resp = self.client.get(reverse("reports") + "?period=30d")
+        self.assertEqual(reports_resp.status_code, 200)
+        self.assertContains(reports_resp, "Daily Revenue Trend")
+        self.assertContains(reports_resp, "Sales by Weekday")
+        self.assertContains(reports_resp, "Peak Hours")
+        self.assertContains(reports_resp, "Cashier Performance")
+        self.assertContains(reports_resp, "Est. profit")
+
+        # Without view_profit_information, profit stays hidden on reports
+        no_profit = _make_user("reports_noprofit", codes=["view_sales_reports"])
+        self.client.force_login(no_profit)
+        np_resp = self.client.get(reverse("reports") + "?period=all")
+        self.assertEqual(np_resp.status_code, 200)
+        self.assertNotContains(np_resp, "Est. profit")

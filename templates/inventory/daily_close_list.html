@@ -48,9 +48,9 @@
   {% endif %}
 
   <section class="stats" style="margin-bottom: {% if can_perform_close and not today_close %}18px{% else %}0{% endif %};">
-    <article><span>₦{{ today_breakdown.net_sales_total|floatformat:2|intcomma }}</span><p>Net sales</p></article>
-    <article><span>{{ today_breakdown.completed_sales_count|intcomma }}</span><p>Transactions</p></article>
-    <article><span>{{ today_breakdown.items_sold_count|intcomma }}</span><p>Items sold</p></article>
+    <article><span>₦{{ today_breakdown.net_sales_total|floatformat:2|intcomma }}</span><p>Net sales{% if today_breakdown.vs_previous_day_pct is not None %} · <strong style="color: {% if today_breakdown.vs_previous_day_pct >= 0 %}var(--accent){% else %}var(--danger){% endif %};">{% if today_breakdown.vs_previous_day_pct >= 0 %}+{% endif %}{{ today_breakdown.vs_previous_day_pct }}% vs yday</strong>{% endif %}</p></article>
+    <article><span>{{ today_breakdown.completed_sales_count|intcomma }}</span><p>Transactions (avg ₦{{ today_breakdown.avg_basket_value|floatformat:0|intcomma }})</p></article>
+    <article><span>{{ today_breakdown.items_sold_count|intcomma }}</span><p>Items sold ({{ today_breakdown.avg_items_per_tx }}/tx)</p></article>
     <article><span>{{ today_breakdown.reverted_sales_count|intcomma }}</span><p>Reverted (₦{{ today_breakdown.reverted_sales_total|floatformat:2|intcomma }})</p></article>
   </section>
 
@@ -67,6 +67,21 @@
     <button type="submit" class="button primary" style="white-space: nowrap;">Close Today &amp; Notify</button>
   </form>
   {% endif %}
+</section>
+
+<section class="panel" style="margin-bottom: 18px;">
+  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+    <h2 style="margin: 0; font-size: 15px;">14-Day Sales Trend</h2>
+    <span style="font-size: 12.5px; color: var(--muted);">Click any bar to open that day's full breakdown</span>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(14, minmax(18px, 1fr)); gap: 6px; align-items: end; height: 140px; padding-top: 12px;">
+    {% for day in trend_14d %}
+    <a href="{% url 'daily_close_detail' day.date.isoformat %}" title="{{ day.label }}: ₦{{ day.net_total|floatformat:2|intcomma }} ({{ day.sales_count }} tx)" style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; text-decoration: none; gap: 5px;">
+      <div style="width: 100%; max-width: 34px; height: {% if day.net_total > 0 %}{{ day.bar_pct|floatformat:0 }}%{% else %}4px{% endif %}; min-height: {% if day.net_total > 0 %}8px{% else %}4px{% endif %}; background: {% if day.date == today %}var(--accent){% elif day.net_total > 0 %}#4ea38e{% else %}var(--line-strong){% endif %}; border-radius: 5px 5px 2px 2px; transition: opacity .15s;"></div>
+      <span style="font-size: 10.5px; color: {% if day.date == today %}var(--ink){% else %}var(--muted){% endif %}; font-weight: {% if day.date == today %}700{% else %}400{% endif %}; line-height: 1;">{{ day.short_label }}</span>
+    </a>
+    {% endfor %}
+  </div>
 </section>
 
 <form method="get" class="panel" style="display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-bottom: 18px;">

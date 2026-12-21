@@ -1,4 +1,4 @@
-{{ store_name }} — Close of Business Summary
+{{ store_name }} — {% if notification_kind == 'reconciliation' %}Reconciliation Update{% elif notification_kind == 'refresh' %}Updated Daily Summary{% else %}Close of Business Summary{% endif %}
 Date: {{ date_label }}
 Status: {{ trigger_label }}
 

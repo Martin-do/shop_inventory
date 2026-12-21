@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .access_control import has_access
 from .daily_close_service import (
     close_business_day,
+    compute_daily_trend,
     compute_day_sales_breakdown,
     compute_post_close_delta,
 )
@@ -62,6 +63,7 @@ def daily_close_list(request):
     today_breakdown = compute_day_sales_breakdown(today)
     today_close = DailyClose.objects.filter(business_date=today).first()
     today_delta = compute_post_close_delta(today_close, today_breakdown) if today_close else None
+    trend_14d = compute_daily_trend(days=14, end_date=today)
 
     history_qs = DailyClose.objects.all().order_by("-business_date")
     paginator = Paginator(history_qs, 30)
@@ -76,6 +78,7 @@ def daily_close_list(request):
             "today_breakdown": today_breakdown,
             "today_close": today_close,
             "today_delta": today_delta,
+            "trend_14d": trend_14d,
             "page_obj": page_obj,
             "store_settings": store_settings,
             "can_perform_close": has_access(request.user, "perform_daily_close"),
@@ -147,20 +150,28 @@ def daily_close_submit(request, date_str: str):
     base_url = request.build_absolute_uri("/").rstrip("/")
 
     if action == "update_reconciliation":
+        notify_staff = request.POST.get("notify_staff") == "1"
         daily_close, created = close_business_day(
             business_date,
             actor=request.user,
             trigger_mode=DailyClose.TRIGGER_MANUAL,
             counted_cash=counted_cash,
             notes=notes,
-            notify=False,
+            notify=notify_staff,
             allow_update=True,
             base_url=base_url,
+            notification_kind="reconciliation",
         )
-        messages.success(
-            request,
-            f"Reconciliation updated for {business_date.isoformat()}.",
-        )
+        if notify_staff:
+            messages.success(
+                request,
+                f"Reconciliation updated for {business_date.isoformat()} and authorised staff notified.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Reconciliation updated for {business_date.isoformat()}.",
+            )
     elif action == "refresh":
         daily_close, created = close_business_day(
             business_date,
@@ -171,6 +182,7 @@ def daily_close_submit(request, date_str: str):
             notify=True,
             allow_update=True,
             base_url=base_url,
+            notification_kind="refresh",
         )
         messages.success(
             request,

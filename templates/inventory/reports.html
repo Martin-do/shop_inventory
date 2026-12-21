@@ -1,29 +1,190 @@
 {% extends "base.html" %}
-{% block title %}Reports{% endblock %}
+{% load humanize %}
+{% block title %}Reports &amp; Insights{% endblock %}
 {% block content %}
 <section class="heading">
-  <h1>Reports</h1>
+  <div>
+    <h1>Reports &amp; Insights</h1>
+    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">
+      {% if period == 'today' %}Today ({{ range_end|date:"M j, Y" }}){% elif period == 'all' %}All recorded sales{% else %}{{ range_start|date:"M j, Y" }} &ndash; {{ range_end|date:"M j, Y" }}{% endif %}
+    </p>
+  </div>
   <div class="actions">
+    {% if can_open_daily_close %}
+      <a class="button" href="{% url 'daily_close_list' %}">Close of Business</a>
+    {% endif %}
     <a class="button" href="{% url 'export_products_csv' %}">Products CSV</a>
     <a class="button" href="{% url 'export_sales_csv' %}">Sales CSV</a>
   </div>
 </section>
 
-<section class="stats">
-  <article><span>₦{{ sales_total|intcomma }}</span><p>Total sales</p></article>
-  <article><span>{{ sales_count }}</span><p>Transactions</p></article>
-  <article><span>{{ items_sold }}</span><p>Items sold</p></article>
+<section class="panel" style="display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; padding: 12px 16px;">
+  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+    <a class="button{% if period == 'today' %} primary{% endif %}" href="?period=today">Today</a>
+    <a class="button{% if period == '7d' %} primary{% endif %}" href="?period=7d">7 Days</a>
+    <a class="button{% if period == '30d' %} primary{% endif %}" href="?period=30d">30 Days</a>
+    <a class="button{% if period == 'month' %} primary{% endif %}" href="?period=month">This Month</a>
+    <a class="button{% if period == 'all' %} primary{% endif %}" href="?period=all">All Time</a>
+  </div>
+  <form method="get" style="display: flex; gap: 8px; align-items: end; flex-wrap: wrap;">
+    <label style="font-size: 12px; margin: 0;">From<input type="date" name="start" value="{{ start_str }}"></label>
+    <label style="font-size: 12px; margin: 0;">To<input type="date" name="end" value="{{ end_str }}"></label>
+    <button type="submit" class="button">Apply</button>
+  </form>
 </section>
 
-<section class="panel">
-  <h2>Top Products</h2>
+<section class="stats" style="margin-bottom: 18px;">
+  <article><span>₦{{ sales_total|floatformat:2|intcomma }}</span><p>Net sales</p></article>
+  <article><span>{{ sales_count|intcomma }}</span><p>Transactions</p></article>
+  <article><span>₦{{ avg_basket_value|floatformat:2|intcomma }}</span><p>Avg basket ({{ avg_items_per_tx }} items/tx)</p></article>
+  <article><span>{{ items_sold|intcomma }}</span><p>Items sold</p></article>
+  <article><span>₦{{ discount_total|floatformat:2|intcomma }}</span><p>Discounts given</p></article>
+  <article><span>{{ reverted_sales_count|intcomma }}</span><p>Reverted ({{ reversion_rate_pct }}% · ₦{{ reverted_sales_total|floatformat:0|intcomma }})</p></article>
+  {% if can_view_profit %}
+  <article style="background: #f4fbf9; border-color: #ccece6;"><span style="color: var(--accent);">₦{{ estimated_profit_total|floatformat:2|intcomma }}</span><p>Est. profit ({{ margin_pct }}% margin)</p></article>
+  {% endif %}
+  {% if can_view_valuation and stock_value is not None %}
+  <article><span>₦{{ stock_value|floatformat:0|intcomma }}</span><p>Live stock value</p></article>
+  {% endif %}
+  <article{% if low_stock_count %} style="background: var(--amber-tint); border-color: var(--amber-line);"{% endif %}><span{% if low_stock_count %} style="color: var(--amber);"{% endif %}>{{ low_stock_count }}</span><p>Low-stock products</p></article>
+</section>
+
+{% if daily_trend %}
+<section class="panel" style="margin-bottom: 18px;">
+  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+    <h2 style="margin: 0; font-size: 15px;">Daily Revenue Trend</h2>
+    <span style="font-size: 12.5px; color: var(--muted);">
+      Avg/day: <strong style="color: var(--ink);">₦{{ avg_daily_sales|floatformat:0|intcomma }}</strong>
+      {% if best_day and best_day.net_total > 0 %} · Best day: <strong style="color: var(--accent);">{{ best_day.label }} (₦{{ best_day.net_total|floatformat:0|intcomma }})</strong>{% endif %}
+    </span>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat({{ daily_trend|length }}, minmax(10px, 1fr)); gap: 4px; align-items: end; height: 150px; padding-top: 10px;">
+    {% for day in daily_trend %}
+      {% if can_open_daily_close %}
+      <a href="{% url 'daily_close_detail' day.date.isoformat %}" title="{{ day.label }}: ₦{{ day.net_total|floatformat:2|intcomma }} ({{ day.sales_count }} tx)" style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; text-decoration: none; gap: 4px;">
+        <div style="width: 100%; max-width: 28px; height: {% if day.net_total > 0 %}{{ day.bar_pct|floatformat:0 }}%{% else %}4px{% endif %}; min-height: {% if day.net_total > 0 %}6px{% else %}3px{% endif %}; background: {% if best_day and day.date == best_day.date and day.net_total > 0 %}var(--accent){% elif day.net_total > 0 %}#4ea38e{% else %}var(--line-strong){% endif %}; border-radius: 4px 4px 2px 2px;"></div>
+        <span style="font-size: 9.5px; color: var(--muted); line-height: 1;">{{ day.short_label }}</span>
+      </a>
+      {% else %}
+      <div title="{{ day.label }}: ₦{{ day.net_total|floatformat:2|intcomma }} ({{ day.sales_count }} tx)" style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px;">
+        <div style="width: 100%; max-width: 28px; height: {% if day.net_total > 0 %}{{ day.bar_pct|floatformat:0 }}%{% else %}4px{% endif %}; min-height: {% if day.net_total > 0 %}6px{% else %}3px{% endif %}; background: {% if day.net_total > 0 %}var(--accent){% else %}var(--line-strong){% endif %}; border-radius: 4px 4px 2px 2px;"></div>
+        <span style="font-size: 9.5px; color: var(--muted); line-height: 1;">{{ day.short_label }}</span>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 18px;">
+  <section class="panel" style="padding: 16px 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px;">
+      <h2 style="font-size: 15px; margin: 0;">Sales by Weekday</h2>
+      {% if busiest_weekday and busiest_weekday.net_total > 0 %}
+      <span style="font-size: 12px; color: var(--muted);">Best: <strong style="color: var(--accent);">{{ busiest_weekday.label }}</strong></span>
+      {% endif %}
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; height: 130px;">
+      {% for wd in weekday_breakdown %}
+      <div title="{{ wd.label }}: ₦{{ wd.net_total|floatformat:2|intcomma }} ({{ wd.sales_count }} tx)" style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 5px;">
+        <div style="width: 100%; max-width: 34px; height: {% if wd.net_total > 0 %}{{ wd.bar_pct|floatformat:0 }}%{% else %}4px{% endif %}; min-height: {% if wd.net_total > 0 %}8px{% else %}4px{% endif %}; background: {% if busiest_weekday and wd.idx == busiest_weekday.idx and wd.net_total > 0 %}var(--accent){% elif wd.net_total > 0 %}#4ea38e{% else %}var(--line-strong){% endif %}; border-radius: 5px 5px 2px 2px;"></div>
+        <span style="font-size: 11px; color: var(--muted); font-weight: 600;">{{ wd.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel" style="padding: 16px 20px;">
+    <h2 style="font-size: 15px; margin: 0 0 12px;">Peak Hours</h2>
+    {% if hourly_breakdown %}
+    <div style="display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto;">
+      {% for row in hourly_breakdown %}
+      <div>
+        <div style="display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 3px;">
+          <span style="font-family: var(--font-display); font-weight: 600;">{{ row.label }}</span>
+          <span style="color: var(--muted);">{{ row.sales_count }} tx · <strong style="color: var(--ink);">₦{{ row.net_total|floatformat:0|intcomma }}</strong></span>
+        </div>
+        <div style="height: 7px; background: var(--line); border-radius: 99px; overflow: hidden;">
+          <div style="height: 100%; width: {{ row.bar_pct|floatformat:1 }}%; background: var(--accent); border-radius: 99px;"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p style="margin: 0; font-size: 13px; color: var(--muted);">No sales in this period.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 18px;">
+  <section class="panel" style="padding: 16px 20px;">
+    <h2 style="font-size: 15px; margin: 0 0 12px;">Sales by Category</h2>
+    {% if category_breakdown %}
+    <div style="display: flex; flex-direction: column; gap: 9px;">
+      {% for row in category_breakdown %}
+      <div>
+        <div style="display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 3px;">
+          <span style="font-weight: 600;">{{ row.category_name }}</span>
+          <span style="color: var(--muted);">{{ row.share_pct }}% · <strong style="color: var(--ink);">₦{{ row.sales_total|floatformat:0|intcomma }}</strong></span>
+        </div>
+        <div style="height: 8px; background: var(--line); border-radius: 99px; overflow: hidden;">
+          <div style="height: 100%; width: {{ row.share_pct|floatformat:1 }}%; background: #4ea38e; border-radius: 99px;"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p style="margin: 0; font-size: 13px; color: var(--muted);">No category sales in this period.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" style="padding: 0; overflow-x: auto;">
+    <h2 style="font-size: 15px; padding: 16px 20px 6px; margin: 0;">Cashier Performance</h2>
+    <table>
+      <thead><tr><th style="padding-left: 20px;">Cashier</th><th>Tx</th><th>Avg Basket</th><th>Share</th><th style="padding-right: 20px;">Net Sales</th></tr></thead>
+      <tbody>
+        {% for row in cashier_breakdown %}
+        <tr>
+          <td style="padding-left: 20px; font-weight: 500;">{{ row.cashier_name }}</td>
+          <td>{{ row.completed_count }}</td>
+          <td>₦{{ row.avg_basket|floatformat:0|intcomma }}</td>
+          <td>{{ row.share_pct }}%</td>
+          <td style="padding-right: 20px; font-weight: 600;">₦{{ row.net_total|floatformat:2|intcomma }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="padding: 18px 20px; color: var(--muted);">No sales in this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<section class="panel" style="padding: 0; overflow-x: auto;">
+  <h2 style="font-size: 15px; padding: 16px 20px 6px; margin: 0;">Top Products</h2>
   <table>
-    <thead><tr><th>Product</th><th>Qty Sold</th><th>Sales</th></tr></thead>
+    <thead>
+      <tr>
+        <th style="padding-left: 20px;">Product</th>
+        <th>Qty Sold</th>
+        <th>Sales</th>
+        {% if can_view_profit %}<th style="padding-right: 20px;">Est. Profit</th>{% endif %}
+      </tr>
+    </thead>
     <tbody>
       {% for row in top_products %}
-        <tr><td>{{ row.product__name }}</td><td>{{ row.quantity }}</td><td>₦{{ row.sales|intcomma }}</td></tr>
+      <tr>
+        <td style="padding-left: 20px; font-weight: 500;">
+          {{ row.product__name }}
+          <div style="height: 4px; width: 160px; max-width: 100%; background: var(--line); border-radius: 99px; margin-top: 4px; overflow: hidden;">
+            <div style="height: 100%; width: {{ row.share_pct|floatformat:1 }}%; background: var(--accent);"></div>
+          </div>
+        </td>
+        <td>{{ row.quantity|intcomma }}</td>
+        <td style="font-weight: 600;">₦{{ row.sales|floatformat:2|intcomma }}</td>
+        {% if can_view_profit %}<td style="padding-right: 20px; color: var(--accent); font-weight: 600;">₦{{ row.profit|floatformat:2|intcomma }}</td>{% endif %}
+      </tr>
       {% empty %}
-        <tr><td colspan="3">No sales yet.</td></tr>
+      <tr><td colspan="{% if can_view_profit %}4{% else %}3{% endif %}" style="padding: 18px 20px; color: var(--muted);">No sales yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>
