@@ -86,10 +86,10 @@
         <td class="dash-hide-mob" style="padding-left:20px;color:var(--muted);white-space:nowrap;">{{ entry.created_at|date:"M j, H:i" }}</td>
         <td class="dash-ov-receipt"><strong>{{ entry.object_label }}</strong></td>
         <td class="dash-ov-method"><span class="badge badge-low">{{ entry.metadata.method|default:"override" }}</span></td>
-        <td class="dash-ov-meta">{{ entry.created_at|date:"M j, H:i" }} · {{ entry.metadata.cashier|default:"-" }}{% if entry.metadata.approver %} / <strong>{{ entry.metadata.approver }}</strong>{% else %} / <span style="color:var(--muted);">unsupervised</span>{% endif %}</td>
+        <td class="dash-ov-meta"><span class="mob-only">{{ entry.created_at|date:"M j, H:i" }} · </span>{{ entry.metadata.cashier|default:"-" }}{% if entry.metadata.approver %} / <strong>{{ entry.metadata.approver }}</strong>{% else %} / <span style="color:var(--muted);">unsupervised</span>{% endif %}</td>
         <td class="dash-ov-items" style="padding-right:20px;font-size:13px;">
           {% for item in entry.metadata.items %}
-            <div>{{ item.name }}: rec {{ item.recorded_stock }}, sold {{ item.sold_quantity }} (+{{ item.shortfall }} adj)</div>
+            <div>{{ item.name }}: recorded {{ item.recorded_stock }}, sold {{ item.sold_quantity }} (+{{ item.shortfall }} adj)</div>
           {% endfor %}
         </td>
       </tr>
@@ -156,7 +156,7 @@
         <tr>
           <td class="dash-hide-mob" style="padding-left: 20px; color: var(--muted);">{{ movement.created_at|date:"M j, H:i" }}</td>
           <td class="dash-mv-prod" style="font-weight: 500;">{{ movement.product.name }}</td>
-          <td class="dash-mv-meta">{{ movement.created_at|date:"M j, H:i" }} · {{ movement.get_movement_type_display }}{% if movement.note %} · {{ movement.note }}{% endif %}</td>
+          <td class="dash-mv-meta"><span class="mob-only">{{ movement.created_at|date:"M j, H:i" }} · </span>{{ movement.get_movement_type_display }}{% if movement.note %}<span class="mob-only"> · {{ movement.note }}</span>{% endif %}</td>
           <td class="dash-mv-qty" style="font-family: var(--font-display); font-weight: 600;{% if movement.quantity < 0 %} color: var(--danger);{% else %} color: var(--accent);{% endif %}">{{ movement.quantity|stringformat:"+d" }}</td>
           <td class="dash-hide-mob" style="padding-right: 20px; color: var(--muted);">{{ movement.note }}</td>
         </tr>

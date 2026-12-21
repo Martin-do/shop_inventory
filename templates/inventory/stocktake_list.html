@@ -23,6 +23,7 @@
     .st-cell-meta { grid-column: 1; color: var(--muted); }
     .st-cell-action { grid-column: 2; justify-self: end; }
     .st-cell-action .button { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
+    .st-hide-mob { display: none !important; }
   }
 </style>
 {% endblock %}
@@ -55,9 +56,9 @@
           {% elif session.status == 'in_progress' or session.status == 'counting' %}<span class="badge badge-low">{{ session.get_status_display }}</span>
           {% else %}<span class="badge">{{ session.get_status_display }}</span>{% endif %}
         </td>
-        <td class="st-cell-meta">{{ session.zone_count }} zone{{ session.zone_count|pluralize }} · {{ session.count_count }} line{{ session.count_count|pluralize }} · {{ session.created_at|date:'M j, H:i' }}</td>
-        <td class="st-cell-meta" style="display:none;"></td>
-        <td class="st-cell-meta" style="display:none;"></td>
+        <td class="st-cell-meta">{{ session.zone_count }}<span class="mob-only"> zone{{ session.zone_count|pluralize }} · {{ session.count_count }} line{{ session.count_count|pluralize }} · {{ session.created_at|date:'M j, H:i' }}</span></td>
+        <td class="st-hide-mob">{{ session.count_count }}</td>
+        <td class="st-hide-mob">{{ session.created_at|date:'Y-m-d H:i' }}</td>
         <td class="st-cell-action" style="padding-right:18px;text-align:right;"><a class="button" href="{% url 'stocktake_detail' session.id %}">Open</a></td>
       </tr>
       {% empty %}

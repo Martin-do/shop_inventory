@@ -158,7 +158,7 @@
           {% elif receipt.status == "submitted" %}<span class="badge badge-low">{{ receipt.get_status_display }}</span>
           {% else %}<span class="badge">{{ receipt.get_status_display }}</span>{% endif %}
         </td>
-        <td class="rcpt-meta">{{ receipt.lines.count }} line{{ receipt.lines.count|pluralize }} · {{ receipt.created_at|date:"M j, H:i" }}</td>
+        <td class="rcpt-meta">{{ receipt.lines.count }}<span class="mob-only"> line{{ receipt.lines.count|pluralize }} · {{ receipt.created_at|date:"M j, H:i" }}</span></td>
         <td class="rcpt-hide-mob">{{ receipt.created_by.username }}</td>
         <td class="rcpt-hide-mob">{{ receipt.created_at|date:"Y-m-d H:i" }}</td>
         <td class="rcpt-open" style="padding-right:20px;"><a class="button" href="{% url 'stock_receipt_detail' receipt.pk %}">Open</a></td>

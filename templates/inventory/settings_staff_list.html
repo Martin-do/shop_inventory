@@ -59,7 +59,7 @@
           <small style="display:block;color:var(--muted);font-size:12px;">{{ row.user.username }}{% if row.user.email %} · {{ row.user.email }}{% endif %}</small>
         </td>
         <td class="staff-cell-status">{% if row.user.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-danger">Inactive</span>{% endif %}</td>
-        <td class="staff-cell-meta">{% if row.user.is_superuser %}<strong style="font-weight:600;">Owner / admin</strong>{% elif row.groups %}{{ row.groups|join:", " }}{% else %}<span style="color:var(--muted)">Custom</span>{% endif %} · {{ row.permission_count }} perm{{ row.permission_count|pluralize }}</td>
+        <td class="staff-cell-meta">{% if row.user.is_superuser %}<strong style="font-weight:600;">Owner / admin</strong>{% elif row.groups %}{{ row.groups|join:", " }}{% else %}<span style="color:var(--muted)">Custom</span>{% endif %}<span class="mob-only"> · {{ row.permission_count }} perm{{ row.permission_count|pluralize }}</span></td>
         <td class="staff-hide-mob"><strong style="font-family:var(--font-display);font-weight:700;">{{ row.permission_count }}</strong> <span style="color:var(--muted);">capabilities</span></td>
         <td class="staff-hide-mob">{% if row.user.last_login %}<span style="color:var(--muted);">{{ row.user.last_login|date:"M j, Y H:i" }}</span>{% else %}<span style="color:var(--muted)">Never</span>{% endif %}</td>
         <td class="staff-cell-action" style="padding-right:20px;text-align:right;">{% if perms.inventory.edit_staff and row.can_edit %}<a class="button" href="{% url 'settings_staff_update' row.user.pk %}">Edit access</a>{% endif %}</td>
