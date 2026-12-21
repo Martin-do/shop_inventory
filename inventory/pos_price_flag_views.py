@@ -20,6 +20,24 @@ PRICE_FLAG_TTL_MINUTES = 15
 PIN_MAX_ATTEMPTS = 5
 PIN_LOCKOUT_SECONDS = 300
 MAX_SELLING_PRICE = Decimal("10000000.00")
+MAX_UNITS_PER_PACK = 1000
+
+
+def _parse_units_per_pack(raw, *, allow_blank=True):
+    text = str(raw if raw is not None else "").strip()
+    if not text:
+        if allow_blank:
+            return None, None
+        return None, "Enter units per pack."
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        return None, "Units per pack must be a whole number."
+    if value < 2:
+        return None, "Units per pack must be at least 2."
+    if value > MAX_UNITS_PER_PACK:
+        return None, "Units per pack cannot exceed 1,000 (that looks like a barcode scan)."
+    return value, None
 
 
 def _client_ip(request):
@@ -113,20 +131,40 @@ def price_approvers_with_pin():
     ]
 
 
-def _apply_price_update(product, new_unit_price, new_pack_price, *, actor, source, note="", update_pack=False):
+def _apply_price_update(
+    product,
+    new_unit_price,
+    new_pack_price,
+    *,
+    actor,
+    source,
+    note="",
+    update_pack=False,
+    new_units_per_pack=None,
+    update_units_per_pack=False,
+):
     before = {
         "selling_price": str(product.selling_price),
         "pack_selling_price": str(product.pack_selling_price) if product.pack_selling_price is not None else "",
+        "units_per_pack": product.units_per_pack,
     }
     product.selling_price = new_unit_price
     update_fields = ["selling_price", "updated_at"]
+    if update_units_per_pack:
+        product.units_per_pack = new_units_per_pack
+        update_fields.append("units_per_pack")
+        if new_units_per_pack is None:
+            product.pack_selling_price = None
+            update_fields.append("pack_selling_price")
     if update_pack and product.units_per_pack:
         product.pack_selling_price = new_pack_price
-        update_fields.append("pack_selling_price")
+        if "pack_selling_price" not in update_fields:
+            update_fields.append("pack_selling_price")
     product.save(update_fields=update_fields)
     after = {
         "selling_price": str(product.selling_price),
         "pack_selling_price": str(product.pack_selling_price) if product.pack_selling_price is not None else "",
+        "units_per_pack": product.units_per_pack,
     }
     log_event(
         AuditLog.ACTION_UPDATE,
@@ -174,6 +212,7 @@ def _serialize_flag(flag):
         "suggested_pack_selling_price": (
             str(flag.suggested_pack_selling_price) if flag.suggested_pack_selling_price is not None else ""
         ),
+        "suggested_units_per_pack": flag.suggested_units_per_pack,
         "cashier_note": flag.cashier_note,
         "approved_selling_price": (
             str(flag.approved_selling_price) if flag.approved_selling_price is not None else ""
@@ -181,6 +220,7 @@ def _serialize_flag(flag):
         "approved_pack_selling_price": (
             str(flag.approved_pack_selling_price) if flag.approved_pack_selling_price is not None else ""
         ),
+        "approved_units_per_pack": flag.approved_units_per_pack,
         "selling_price": str(product.selling_price),
         "pack_selling_price": str(product.pack_selling_price) if product.pack_selling_price is not None else "",
         "effective_pack_selling_price": (
@@ -211,6 +251,21 @@ def api_product_quick_price(request, pk):
     if err:
         return JsonResponse({"error": err}, status=400)
 
+    update_units_per_pack = False
+    new_units_per_pack = product.units_per_pack
+    if "units_per_pack" in data:
+        parsed_upp, upp_err = _parse_units_per_pack(data.get("units_per_pack"), allow_blank=True)
+        if upp_err:
+            return JsonResponse({"error": upp_err}, status=400)
+        if parsed_upp != product.units_per_pack:
+            if not has_access(request.user, "edit_products"):
+                return JsonResponse(
+                    {"error": "You need 'Edit product details' permission to change units per pack."},
+                    status=403,
+                )
+            update_units_per_pack = True
+            new_units_per_pack = parsed_upp
+
     update_pack = "pack_selling_price" in data
     new_pack_price = None
     if update_pack:
@@ -229,6 +284,8 @@ def api_product_quick_price(request, pk):
         source="inline_quick_price",
         note=note,
         update_pack=update_pack,
+        new_units_per_pack=new_units_per_pack,
+        update_units_per_pack=update_units_per_pack,
     )
     return JsonResponse({"ok": True, **updated})
 
@@ -259,6 +316,10 @@ def api_pos_price_flag_create(request):
     if pack_err:
         return JsonResponse({"error": pack_err}, status=400)
 
+    suggested_upp, upp_err = _parse_units_per_pack(data.get("suggested_units_per_pack"), allow_blank=True)
+    if upp_err:
+        return JsonResponse({"error": upp_err}, status=400)
+
     note = str(data.get("note", "") or "").strip()[:240]
     _expire_stale_flags()
     flag = PosPriceFlagRequest.objects.create(
@@ -269,6 +330,7 @@ def api_pos_price_flag_create(request):
         current_pack_selling_price=product.pack_selling_price,
         suggested_selling_price=suggested_unit,
         suggested_pack_selling_price=suggested_pack,
+        suggested_units_per_pack=suggested_upp,
         cashier_note=note,
         expires_at=timezone.now() + timedelta(minutes=PRICE_FLAG_TTL_MINUTES),
     )
@@ -409,6 +471,22 @@ def api_pos_price_flag_pin(request, token):
     if err:
         return JsonResponse({"error": err}, status=400)
 
+    product = Product.objects.select_for_update().get(pk=flag.product_id)
+    update_units_per_pack = False
+    new_units_per_pack = product.units_per_pack
+    if "units_per_pack" in data:
+        parsed_upp, upp_err = _parse_units_per_pack(data.get("units_per_pack"), allow_blank=True)
+        if upp_err:
+            return JsonResponse({"error": upp_err}, status=400)
+        if parsed_upp != product.units_per_pack:
+            if not has_access(approver, "edit_products"):
+                return JsonResponse(
+                    {"error": "Selected manager needs 'Edit product details' permission to change units per pack."},
+                    status=403,
+                )
+            update_units_per_pack = True
+            new_units_per_pack = parsed_upp
+
     update_pack = "pack_selling_price" in data
     new_pack_price = None
     if update_pack:
@@ -419,7 +497,6 @@ def api_pos_price_flag_pin(request, token):
             return JsonResponse({"error": pack_err}, status=400)
 
     cache.delete(fail_key)
-    product = Product.objects.select_for_update().get(pk=flag.product_id)
     _apply_price_update(
         product,
         new_unit_price,
@@ -428,17 +505,20 @@ def api_pos_price_flag_pin(request, token):
         source="pos_price_flag_pin",
         note=flag.cashier_note,
         update_pack=update_pack,
+        new_units_per_pack=new_units_per_pack,
+        update_units_per_pack=update_units_per_pack,
     )
     flag.status = PosPriceFlagRequest.STATUS_APPROVED
     flag.approved_selling_price = product.selling_price
     flag.approved_pack_selling_price = product.pack_selling_price
+    flag.approved_units_per_pack = product.units_per_pack
     flag.approval_method = "pin"
     flag.decided_by = approver
     flag.decided_at = timezone.now()
     flag.decision_note = "Updated on till with manager PIN"
     flag.save(update_fields=[
         "status", "approved_selling_price", "approved_pack_selling_price",
-        "approval_method", "decided_by", "decided_at", "decision_note",
+        "approved_units_per_pack", "approval_method", "decided_by", "decided_at", "decision_note",
     ])
     flag.product = product
     return JsonResponse({"ok": True, **_serialize_flag(flag)})
@@ -506,6 +586,22 @@ def api_pos_price_flag_decide(request, token):
     if err:
         return JsonResponse({"error": err}, status=400)
 
+    product = Product.objects.select_for_update().get(pk=flag.product_id)
+    update_units_per_pack = False
+    new_units_per_pack = product.units_per_pack
+    if "units_per_pack" in data:
+        parsed_upp, upp_err = _parse_units_per_pack(data.get("units_per_pack"), allow_blank=True)
+        if upp_err:
+            return JsonResponse({"error": upp_err}, status=400)
+        if parsed_upp != product.units_per_pack:
+            if not has_access(request.user, "edit_products"):
+                return JsonResponse(
+                    {"error": "You need 'Edit product details' permission to change units per pack."},
+                    status=403,
+                )
+            update_units_per_pack = True
+            new_units_per_pack = parsed_upp
+
     update_pack = "pack_selling_price" in data
     new_pack_price = None
     if update_pack:
@@ -515,7 +611,6 @@ def api_pos_price_flag_decide(request, token):
         if pack_err:
             return JsonResponse({"error": pack_err}, status=400)
 
-    product = Product.objects.select_for_update().get(pk=flag.product_id)
     _apply_price_update(
         product,
         new_unit_price,
@@ -524,17 +619,20 @@ def api_pos_price_flag_decide(request, token):
         source="pos_price_flag_remote",
         note=note or flag.cashier_note,
         update_pack=update_pack,
+        new_units_per_pack=new_units_per_pack,
+        update_units_per_pack=update_units_per_pack,
     )
     flag.status = PosPriceFlagRequest.STATUS_APPROVED
     flag.approved_selling_price = product.selling_price
     flag.approved_pack_selling_price = product.pack_selling_price
+    flag.approved_units_per_pack = product.units_per_pack
     flag.approval_method = "remote"
     flag.decided_by = request.user
     flag.decided_at = timezone.now()
     flag.decision_note = note
     flag.save(update_fields=[
         "status", "approved_selling_price", "approved_pack_selling_price",
-        "approval_method", "decided_by", "decided_at", "decision_note",
+        "approved_units_per_pack", "approval_method", "decided_by", "decided_at", "decision_note",
     ])
     flag.product = product
     return JsonResponse({"ok": True, **_serialize_flag(flag)})

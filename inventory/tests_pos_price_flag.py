@@ -205,3 +205,73 @@ class PosPriceFlagAndQuickPriceTests(TestCase):
         self.assertEqual(pos_res.status_code, 200)
         self.assertContains(pos_res, "openPriceFlagModal")
         self.assertContains(pos_res, "price-flag-modal")
+        self.assertContains(pos_res, "pf-pack-details")
+        self.assertContains(pos_res, "pf-upp-input")
+
+    def test_units_per_pack_update_requires_edit_products_and_blocks_barcode_scan(self):
+        url = reverse("api_product_quick_price", args=[self.product.pk])
+
+        # Manager with ONLY change_selling_price cannot change units_per_pack
+        self.client.force_login(self.manager)
+        denied = self.client.post(
+            url,
+            data=json.dumps({"selling_price": "300.00", "units_per_pack": "12"}),
+            content_type="application/json",
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.units_per_pack, 10)
+
+        # Barcode scan rejected as units_per_pack
+        bad = self.client.post(
+            url,
+            data=json.dumps({"selling_price": "300.00", "units_per_pack": "6154000372989"}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        # Owner (has edit_products) updates units_per_pack and pack price cleanly
+        self.client.force_login(self.owner)
+        ok = self.client.post(
+            url,
+            data=json.dumps({"selling_price": "320.00", "units_per_pack": "12", "pack_selling_price": "3600.00"}),
+            content_type="application/json",
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()["units_per_pack"], 12)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.units_per_pack, 12)
+        self.assertEqual(self.product.pack_selling_price, Decimal("3600.00"))
+
+        # Remote price flag carrying suggested_units_per_pack
+        self.client.force_login(self.cashier)
+        flag_res = self.client.post(
+            reverse("api_pos_price_flag_create"),
+            data=json.dumps({
+                "barcode": self.product.barcode,
+                "suggested_selling_price": "350.00",
+                "suggested_units_per_pack": "24",
+                "suggested_pack_selling_price": "8000.00",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(flag_res.status_code, 201)
+        token = flag_res.json()["token"]
+        self.assertEqual(flag_res.json()["suggested_units_per_pack"], 24)
+
+        self.client.force_login(self.owner)
+        decide = self.client.post(
+            reverse("api_pos_price_flag_decide", args=[token]),
+            data=json.dumps({
+                "decision": "approve",
+                "selling_price": "350.00",
+                "units_per_pack": "24",
+                "pack_selling_price": "8000.00",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(decide.status_code, 200)
+        self.assertEqual(decide.json()["units_per_pack"], 24)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.units_per_pack, 24)
+        self.assertEqual(self.product.pack_selling_price, Decimal("8000.00"))

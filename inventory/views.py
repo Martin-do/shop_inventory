@@ -413,6 +413,7 @@ def pos(request):
         "pos_stock_override_mode": settings.pos_stock_override_mode if settings else StoreSettings.OVERRIDE_STRICT,
         "can_override_stock": has_access(request.user, "override_insufficient_stock"),
         "can_change_selling_price": has_access(request.user, "change_selling_price"),
+        "can_edit_products": has_access(request.user, "edit_products"),
         "pin_approvers": pin_approvers,
         "price_pin_approvers": price_pin_approvers,
     }

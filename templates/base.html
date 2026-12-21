@@ -95,6 +95,7 @@
       if (!banner) return;
       const canStockOverride = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.override_insufficient_stock|yesno:"true,false" }};
       const canPriceEdit = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.change_selling_price|yesno:"true,false" }};
+      const canEditPackSize = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.edit_products|yesno:"true,false" }};
       const stockPendingUrl = "{% url 'api_pos_override_pending' %}";
       const pricePendingUrl = "{% url 'api_pos_price_flag_pending' %}";
       const csrfToken = () => {
@@ -126,11 +127,12 @@
         poll();
       }
 
-      async function decidePrice(token, decision, unitInput, packInput) {
+      async function decidePrice(token, decision, unitInput, packInput, uppInput) {
         const body = { decision };
         if (decision === "approve") {
           body.selling_price = unitInput ? unitInput.value.trim() : "";
           if (packInput) body.pack_selling_price = packInput.value.trim();
+          if (uppInput) body.units_per_pack = uppInput.value.trim();
         }
         try {
           const res = await fetch(`/api/pos/price-flags/${encodeURIComponent(token)}/decide/`, {
@@ -224,7 +226,8 @@
             info.style.fontSize = "13px";
             const notePart = flag.cashier_note ? ` · “${esc(flag.cashier_note)}”` : "";
             const suggPart = flag.suggested_selling_price ? ` · suggested ₦${esc(flag.suggested_selling_price)}` : "";
-            info.innerHTML = `<span class="badge" style="margin-right:6px;background:var(--accent-tint);color:var(--accent-dark);">Price</span><strong>${esc(flag.cashier)}</strong> flagged <strong>${esc(flag.product_name)}${flag.variant ? " (" + esc(flag.variant) + ")" : ""}</strong> (now ₦${esc(flag.current_selling_price)}${suggPart}${notePart})`;
+            const uppPart = flag.suggested_units_per_pack ? ` · ${esc(flag.suggested_units_per_pack)} units/pack` : "";
+            info.innerHTML = `<span class="badge" style="margin-right:6px;background:var(--accent-tint);color:var(--accent-dark);">Price</span><strong>${esc(flag.cashier)}</strong> flagged <strong>${esc(flag.product_name)}${flag.variant ? " (" + esc(flag.variant) + ")" : ""}</strong> (now ₦${esc(flag.current_selling_price)}${suggPart}${uppPart}${notePart})`;
 
             const controls = document.createElement("div");
             controls.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center;";
@@ -237,13 +240,25 @@
             unitInput.style.cssText = "width:105px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
             controls.appendChild(unitInput);
 
+            let uppInput = null;
+            if (canEditPackSize) {
+              uppInput = document.createElement("input");
+              uppInput.type = "number";
+              uppInput.min = "2";
+              uppInput.max = "1000";
+              uppInput.placeholder = "Units/pack";
+              uppInput.value = flag.suggested_units_per_pack || flag.units_per_pack || "";
+              uppInput.style.cssText = "width:96px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
+              controls.appendChild(uppInput);
+            }
+
             let packInput = null;
-            if (flag.units_per_pack) {
+            if (flag.units_per_pack || canEditPackSize || flag.suggested_pack_selling_price) {
               packInput = document.createElement("input");
               packInput.type = "number";
               packInput.min = "0.01";
               packInput.step = "0.01";
-              packInput.placeholder = `Pack (${flag.units_per_pack}) ₦`;
+              packInput.placeholder = flag.units_per_pack ? `Pack (${flag.units_per_pack}) ₦` : "Pack ₦";
               packInput.value = flag.suggested_pack_selling_price || flag.current_pack_selling_price || "";
               packInput.style.cssText = "width:115px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
               controls.appendChild(packInput);
@@ -254,7 +269,7 @@
             saveBtn.className = "button primary";
             saveBtn.style.cssText = "min-height:34px;padding:5px 12px;font-size:13px;";
             saveBtn.textContent = "Update Price";
-            saveBtn.addEventListener("click", () => decidePrice(flag.token, "approve", unitInput, packInput));
+            saveBtn.addEventListener("click", () => decidePrice(flag.token, "approve", unitInput, packInput, uppInput));
             const rejectBtn = document.createElement("button");
             rejectBtn.type = "button";
             rejectBtn.className = "button danger";

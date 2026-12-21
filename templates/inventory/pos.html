@@ -261,9 +261,17 @@
       <label style="font-size: 13px;"><span id="pf-unit-label">Suggested unit price (₦)</span>
         <input id="pf-unit-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 400">
       </label>
-      <label id="pf-pack-wrap" style="font-size: 13px; display: none;"><span id="pf-pack-label">Suggested pack price (₦, optional)</span>
-        <input id="pf-pack-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Leave blank for unit × pack">
-      </label>
+      <details id="pf-pack-details" style="padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafaf8;">
+        <summary style="cursor: pointer; font-weight: 600; font-size: 13px;">Pack setup (optional)</summary>
+        <div style="display: grid; gap: 8px; margin-top: 8px;">
+          <label id="pf-upp-wrap" style="font-size: 13px;"><span id="pf-upp-label">Units per pack (optional)</span>
+            <input id="pf-upp-input" type="number" min="2" max="1000" step="1" inputmode="numeric" placeholder="e.g. 10 or 12">
+          </label>
+          <label id="pf-pack-wrap" style="font-size: 13px;"><span id="pf-pack-label">Pack selling price (₦, optional)</span>
+            <input id="pf-pack-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Leave blank for unit × pack">
+          </label>
+        </div>
+      </details>
       <label style="font-size: 13px;">Note <span style="color: var(--muted);">(optional)</span>
         <input id="pf-note-input" maxlength="240" placeholder="e.g. Shelf tag says ₦400">
       </label>
@@ -285,8 +293,11 @@
           <label style="font-size: 13px;">New unit price (₦)
             <input id="pf-pin-unit" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 400">
           </label>
-          <label id="pf-pin-pack-wrap" style="font-size: 13px; display: none;">New pack price (₦, optional)
-            <input id="pf-pin-pack" type="number" min="0.01" step="0.01" inputmode="decimal">
+          <label id="pf-pin-upp-wrap" style="font-size: 13px;">Units per pack (optional)
+            <input id="pf-pin-upp" type="number" min="2" max="1000" step="1" inputmode="numeric" placeholder="e.g. 10 or 12">
+          </label>
+          <label id="pf-pin-pack-wrap" style="font-size: 13px;">New pack price (₦, optional)
+            <input id="pf-pin-pack" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Leave blank for unit × pack">
           </label>
           <label style="font-size: 13px;">Approval PIN
             <input id="pf-pin-input" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Enter 4–8 character PIN">
@@ -304,6 +315,7 @@
   const POS_OVERRIDE_MODE = "{{ pos_stock_override_mode|escapejs }}";
   const CAN_OVERRIDE_STOCK = {{ can_override_stock|yesno:"true,false" }};
   const CAN_CHANGE_SELLING_PRICE = {{ can_change_selling_price|yesno:"true,false" }};
+  const CAN_EDIT_PRODUCTS = {{ can_edit_products|yesno:"true,false" }};
   const PIN_APPROVERS = JSON.parse(document.getElementById("pin-approvers-data")?.textContent || "[]");
   const PRICE_PIN_APPROVERS = JSON.parse(document.getElementById("price-pin-approvers-data")?.textContent || "[]");
   // Register Service Worker for offline capability
@@ -589,7 +601,10 @@
           <span style="font-size: 16px; font-weight: 600; color: var(--ink);">${esc(item.name)}</span>
           ${item.variant ? `<br><span style="font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--accent-tint); padding: 2px 7px; border-radius: 5px; display: inline-block; margin-top: 4px;">${esc(item.variant)}</span>` : ''}
           <br><small style="margin-top: 4px; font-size: 11.5px;">${esc(item.barcode)}</small>
-          ${unitToggleHtml ? `<br>${unitToggleHtml}` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+            ${unitToggleHtml}
+            <button type="button" onclick="openPriceFlagModal(${index})" style="font-size:11.5px;font-weight:600;padding:3px 9px;min-height:auto;border-radius:999px;cursor:pointer;border:1px dashed ${unitPrice <= 0 ? 'var(--amber)' : 'var(--line-strong)'};background:${unitPrice <= 0 ? 'var(--amber-tint)' : 'transparent'};color:${unitPrice <= 0 ? 'var(--amber)' : 'var(--muted)'};">${unitPrice <= 0 ? 'Set price' : 'Flag price'}</button>
+          </div>
           ${shortBadgeHtml}
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; vertical-align: middle; text-align: center;">
@@ -604,10 +619,7 @@
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--ink); vertical-align: middle;">₦${lineTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td style="vertical-align: middle; padding-right: 20px;">
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
-            <button type="button" class="link-button" onclick="removeFromCart(${index})">Remove</button>
-            <button type="button" class="link-button" style="font-size:12px;color:${unitPrice <= 0 ? 'var(--amber)' : 'var(--muted)'};font-weight:${unitPrice <= 0 ? '700' : '500'};" onclick="openPriceFlagModal(${index})">${unitPrice <= 0 ? 'Set price' : 'Flag price'}</button>
-          </div>
+          <button type="button" class="link-button" onclick="removeFromCart(${index})">Remove</button>
         </td>
       `;
       cartBody.appendChild(tr);
@@ -1330,9 +1342,12 @@
     if (pinInput) pinInput.value = "";
   }
 
-  function applyUpdatedPriceToCartAndCatalog(barcode, newUnitPrice, newPackPrice, effectivePackPrice) {
+  function applyUpdatedPriceToCartAndCatalog(barcode, newUnitPrice, newPackPrice, effectivePackPrice, newUnitsPerPack = undefined) {
     const unitNum = parseFloat(newUnitPrice);
-    const hasCustomPack = newPackPrice !== "" && newPackPrice !== null && newPackPrice !== undefined;
+    const hasUppArg = newUnitsPerPack !== undefined;
+    const uppNum = (newUnitsPerPack !== null && newUnitsPerPack !== "" && parseInt(newUnitsPerPack, 10) >= 2)
+      ? parseInt(newUnitsPerPack, 10)
+      : null;
     const effPackNum = effectivePackPrice !== null && effectivePackPrice !== undefined && effectivePackPrice !== ""
       ? parseFloat(effectivePackPrice)
       : null;
@@ -1340,7 +1355,12 @@
     productCatalog.forEach((p) => {
       if (p.barcode === barcode) {
         p.price = unitNum;
-        if (p.units_per_pack && effPackNum !== null) p.pack_price = effPackNum;
+        if (hasUppArg) p.units_per_pack = uppNum;
+        if (p.units_per_pack) {
+          p.pack_price = effPackNum !== null ? effPackNum : (unitNum * p.units_per_pack);
+        } else {
+          p.pack_price = null;
+        }
       }
     });
     saveCatalogState();
@@ -1348,9 +1368,15 @@
     localCart.forEach((row) => {
       if (row.barcode === barcode) {
         row.unit_price = unitNum;
-        if (row.units_per_pack && effPackNum !== null) {
-          row.pack_price = effPackNum;
+        if (hasUppArg) row.units_per_pack = uppNum;
+        if (row.units_per_pack) {
+          row.pack_price = effPackNum !== null ? effPackNum : (unitNum * row.units_per_pack);
+        } else {
+          row.pack_price = null;
+          if ((row.sale_unit || "unit") === "pack") row.sale_unit = "unit";
         }
+        const saleQty = parseInt(row.quantity || 0, 10) || 1;
+        row.base_quantity = (row.sale_unit || "unit") === "pack" && row.units_per_pack ? saleQty * row.units_per_pack : saleQty;
         row.price = (row.sale_unit || "unit") === "pack" && row.pack_price ? row.pack_price : unitNum;
       }
     });
@@ -1371,6 +1397,10 @@
     const waitView = document.getElementById("pf-wait-view");
     const unitLabel = document.getElementById("pf-unit-label");
     const unitInput = document.getElementById("pf-unit-input");
+    const packDetails = document.getElementById("pf-pack-details");
+    const uppWrap = document.getElementById("pf-upp-wrap");
+    const uppLabel = document.getElementById("pf-upp-label");
+    const uppInput = document.getElementById("pf-upp-input");
     const packWrap = document.getElementById("pf-pack-wrap");
     const packLabel = document.getElementById("pf-pack-label");
     const packInput = document.getElementById("pf-pack-input");
@@ -1389,9 +1419,17 @@
     }
     if (unitLabel) unitLabel.textContent = CAN_CHANGE_SELLING_PRICE ? "New unit price (₦)" : "Suggested unit price (₦, optional)";
     if (unitInput) unitInput.value = unitPrice > 0 ? unitPrice.toFixed(2) : "";
-    if (packWrap) packWrap.style.display = unitsPerPack >= 2 ? "block" : "none";
-    if (packLabel) packLabel.textContent = CAN_CHANGE_SELLING_PRICE ? `New pack (${unitsPerPack}) price (₦, optional)` : `Suggested pack (${unitsPerPack}) price (₦, optional)`;
+    const showUpp = !CAN_CHANGE_SELLING_PRICE || CAN_EDIT_PRODUCTS;
+    if (uppWrap) uppWrap.style.display = showUpp ? "block" : "none";
+    if (uppLabel) uppLabel.textContent = CAN_CHANGE_SELLING_PRICE ? "Units per pack (optional)" : "Suggested units per pack (optional)";
+    if (uppInput) uppInput.value = unitsPerPack >= 2 ? String(unitsPerPack) : "";
+    if (packWrap) packWrap.style.display = (unitsPerPack >= 2 || showUpp) ? "block" : "none";
+    if (packLabel) packLabel.textContent = CAN_CHANGE_SELLING_PRICE ? "Pack selling price (₦, optional)" : "Suggested pack price (₦, optional)";
     if (packInput) packInput.value = (unitsPerPack >= 2 && packPrice) ? packPrice.toFixed(2) : "";
+    if (packDetails) {
+      packDetails.style.display = (unitsPerPack >= 2 || showUpp) ? "block" : "none";
+      packDetails.open = unitsPerPack >= 2;
+    }
     if (submitBtn) submitBtn.textContent = CAN_CHANGE_SELLING_PRICE ? "Save Price Now" : "Send to Manager";
     if (modal) modal.style.display = "flex";
     setTimeout(() => unitInput?.focus(), 40);
@@ -1403,18 +1441,23 @@
     const item = activePriceFlagItem;
     if (!item) return;
     const unitInput = document.getElementById("pf-unit-input");
+    const uppInput = document.getElementById("pf-upp-input");
     const packInput = document.getElementById("pf-pack-input");
     const noteInput = document.getElementById("pf-note-input");
     const entryError = document.getElementById("pf-entry-error");
     const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
-    const hasPack = parseInt(item.units_per_pack || 0, 10) >= 2;
+    const uppVal = (uppInput?.value || "").trim();
+    const packVal = (packInput?.value || "").trim();
 
     if (entryError) entryError.style.display = "none";
 
     // Manager / owner logged into POS updates immediately
     if (CAN_CHANGE_SELLING_PRICE && item.id) {
       const payload = { selling_price: unitInput?.value.trim() || "", note: noteInput?.value.trim() || "" };
-      if (hasPack) payload.pack_selling_price = packInput?.value.trim() || "";
+      if (CAN_EDIT_PRODUCTS) payload.units_per_pack = uppVal;
+      if (packVal || parseInt(item.units_per_pack || 0, 10) >= 2 || uppVal) {
+        payload.pack_selling_price = packVal;
+      }
       try {
         const res = await fetch(`/api/products/${item.id}/quick-price/`, {
           method: "POST",
@@ -1426,7 +1469,7 @@
           if (entryError) { entryError.textContent = data.error || "Could not update price."; entryError.style.display = "block"; }
           return;
         }
-        applyUpdatedPriceToCartAndCatalog(item.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price);
+        applyUpdatedPriceToCartAndCatalog(item.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price, data.units_per_pack);
         closePriceFlagModal();
       } catch (_) {
         if (entryError) { entryError.textContent = "Network error while saving price."; entryError.style.display = "block"; }
@@ -1444,7 +1487,8 @@
       suggested_selling_price: unitInput?.value.trim() || "",
       note: noteInput?.value.trim() || "",
     };
-    if (hasPack) payload.suggested_pack_selling_price = packInput?.value.trim() || "";
+    if (uppVal) payload.suggested_units_per_pack = uppVal;
+    if (packVal) payload.suggested_pack_selling_price = packVal;
     try {
       const res = await fetch("/api/pos/price-flags/request/", {
         method: "POST",
@@ -1462,13 +1506,13 @@
       const pinDetails = document.getElementById("pf-pin-details");
       const pinSelect = document.getElementById("pf-pin-approver");
       const pinUnit = document.getElementById("pf-pin-unit");
-      const pinPackWrap = document.getElementById("pf-pin-pack-wrap");
+      const pinUpp = document.getElementById("pf-pin-upp");
       const pinPack = document.getElementById("pf-pin-pack");
       const pinErr = document.getElementById("pf-pin-error");
       if (pinErr) pinErr.style.display = "none";
       if (pinUnit) pinUnit.value = unitInput?.value.trim() || "";
-      if (pinPackWrap) pinPackWrap.style.display = hasPack ? "block" : "none";
-      if (pinPack) pinPack.value = packInput?.value.trim() || "";
+      if (pinUpp) pinUpp.value = uppVal || (parseInt(item.units_per_pack || 0, 10) >= 2 ? String(item.units_per_pack) : "");
+      if (pinPack) pinPack.value = packVal;
       if (pinDetails && pinSelect) {
         pinDetails.open = false;
         pinSelect.replaceChildren();
@@ -1495,7 +1539,7 @@
           if (!sr.ok) return;
           const sd = await sr.json();
           if (sd.status === "approved") {
-            applyUpdatedPriceToCartAndCatalog(sd.barcode, sd.selling_price, sd.pack_selling_price, sd.effective_pack_selling_price);
+            applyUpdatedPriceToCartAndCatalog(sd.barcode, sd.selling_price, sd.pack_selling_price, sd.effective_pack_selling_price, sd.units_per_pack);
             closePriceFlagModal();
           } else if (sd.status === "rejected" || sd.status === "expired" || sd.status === "cancelled") {
             closePriceFlagModal();
@@ -1524,12 +1568,13 @@
     if (!activePriceFlagToken || !activePriceFlagItem) return;
     const approverId = document.getElementById("pf-pin-approver")?.value || "";
     const pinUnit = document.getElementById("pf-pin-unit")?.value.trim() || "";
+    const pinUpp = document.getElementById("pf-pin-upp")?.value.trim() || "";
     const pinPack = document.getElementById("pf-pin-pack")?.value.trim() || "";
     const pinInput = document.getElementById("pf-pin-input");
     const pinErr = document.getElementById("pf-pin-error");
-    const hasPack = parseInt(activePriceFlagItem.units_per_pack || 0, 10) >= 2;
     const body = { approver_id: approverId, pin: (pinInput?.value || "").trim(), selling_price: pinUnit };
-    if (hasPack) body.pack_selling_price = pinPack;
+    if (pinUpp) body.units_per_pack = pinUpp;
+    if (pinPack || pinUpp) body.pack_selling_price = pinPack;
     const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
     try {
       const res = await fetch(`/api/pos/price-flags/${encodeURIComponent(activePriceFlagToken)}/approve-pin/`, {
@@ -1543,7 +1588,7 @@
         pinInput?.select();
         return;
       }
-      applyUpdatedPriceToCartAndCatalog(data.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price);
+      applyUpdatedPriceToCartAndCatalog(data.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price, data.units_per_pack);
       closePriceFlagModal();
     } catch (_) {
       if (pinErr) { pinErr.textContent = "Network error while verifying PIN."; pinErr.style.display = "block"; }
