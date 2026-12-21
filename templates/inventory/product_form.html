@@ -4,15 +4,20 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">
 <style>
+  #product-editor-form {
+    max-width: 100%;
+    width: 100%;
+  }
   .product-editor-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.85fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.9fr);
     gap: 18px;
     align-items: start;
   }
   .product-editor-col {
     display: grid;
     gap: 16px;
+    min-width: 0;
   }
   .editor-card {
     background: var(--panel);
@@ -20,6 +25,7 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card);
     padding: 20px;
+    min-width: 0;
   }
   .editor-card h2 {
     margin: 0 0 4px;
@@ -35,11 +41,14 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+    align-items: start;
   }
   .editor-group {
     display: grid;
     gap: 4px;
     margin-bottom: 12px;
+    min-width: 0;
+    align-content: start;
   }
   .editor-group:last-child {
     margin-bottom: 0;
@@ -48,6 +57,21 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--ink);
+    display: block;
+  }
+  .editor-group input:not([type="checkbox"]):not([type="radio"]),
+  .editor-group select,
+  .editor-group textarea {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .editor-group .field-help {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+    margin-top: 2px;
   }
   .editor-stock-stat {
     display: flex;
