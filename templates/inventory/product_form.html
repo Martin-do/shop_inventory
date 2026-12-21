@@ -1,49 +1,291 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ title }}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">
+<style>
+  .product-editor-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.85fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .product-editor-col {
+    display: grid;
+    gap: 16px;
+  }
+  .editor-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    padding: 20px;
+  }
+  .editor-card h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .editor-card-sub {
+    margin: 0 0 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .editor-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .editor-group {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .editor-group:last-child {
+    margin-bottom: 0;
+  }
+  .editor-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .editor-stock-stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 12px 14px;
+    background: var(--accent-tint);
+    border: 1px solid #cde4dc;
+    border-radius: var(--radius-md);
+    margin-bottom: 12px;
+  }
+  .editor-stock-stat strong {
+    font-family: var(--font-display);
+    font-size: 24px;
+    color: var(--ink);
+  }
+  .editor-photo-preview {
+    width: 100%;
+    max-height: 190px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    margin-bottom: 10px;
+    background: #f5f4ef;
+  }
+  .editor-photo-empty {
+    width: 100%;
+    height: 120px;
+    border-radius: 10px;
+    border: 1px dashed var(--line-strong);
+    background: #faf9f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+  .editor-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .editor-toggle-row input[type="checkbox"] {
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    transform: scale(1.2);
+  }
+  .editor-mobile-save {
+    display: none;
+  }
+  @media (max-width: 860px) {
+    .product-editor-grid {
+      grid-template-columns: 1fr;
+    }
+    .editor-mobile-save {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+  }
+  @media (max-width: 560px) {
+    .editor-row {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+{% endblock %}
 {% block content %}
-<section class="heading">
-  <h1>{{ title }}</h1>
-</section>
+<form class="form" method="post" enctype="multipart/form-data" id="product-editor-form">
+  {% csrf_token %}
 
-<section class="panel" style="margin-bottom:16px;">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+  <section class="heading" style="margin-bottom:16px;">
     <div>
-      <strong>Catalogue details only.</strong>
-      <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
+      <a href="{% url 'product_list' %}" style="font-size:13px;">← Products</a>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px;">
+        <h1 style="margin:0;">{{ title }}</h1>
         {% if product %}
-          Current live stock: <strong>{{ product.stock_on_hand }} unit{{ product.stock_on_hand|pluralize }}</strong>.
+          {% if product.is_active %}
+            <span class="badge badge-ok">Active</span>
+          {% else %}
+            <span class="badge badge-off">Inactive</span>
+          {% endif %}
         {% endif %}
-        Stock quantities are updated through a Supplier Receipt or Stocktake so every change is reviewed and audited.
-      </p>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      {% if can_open_receipts %}<a class="button" href="{% url 'receive_stock' %}">Supplier Receipts</a>{% endif %}
-      {% if can_open_stocktakes %}<a class="button" href="{% url 'stocktake_list' %}">Stocktake</a>{% endif %}
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <a class="button" href="{% url 'product_list' %}">Cancel</a>
+      <button type="submit" class="button primary">Save Product</button>
+    </div>
+  </section>
+
+  {% if form.non_field_errors %}
+    <div class="panel" style="border-color:var(--danger);margin-bottom:16px;">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  {% if active_stocktake_count %}
+  <section class="panel" style="border-left:4px solid var(--warning, #b7791f);margin-bottom:16px;">
+    <strong>Active stocktake controls this product's quantity.</strong>
+    <p style="margin:6px 0 10px;color:var(--muted);font-size:13px;">Product details can still be edited here, while stock quantity remains managed inside the active stocktake.</p>
+    <a class="button" href="{% url 'stocktake_detail' active_stocktake_count.session_id %}">Open {{ active_stocktake_count.session.name }}</a>
+  </section>
+  {% endif %}
+
+  <div class="product-editor-grid">
+    <!-- Left Column: Identity + Pricing & Pack -->
+    <div class="product-editor-col">
+      <section class="editor-card">
+        <h2>Product details</h2>
+        <p class="editor-card-sub">Core identity shown on POS, receipts, and product search.</p>
+        <div class="editor-row">
+          <div class="editor-group" id="group-name">
+            <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+            {{ form.name }}
+            {{ form.name.errors }}
+          </div>
+          <div class="editor-group" id="group-variant">
+            <label for="{{ form.variant.id_for_label }}">{{ form.variant.label }}</label>
+            {{ form.variant }}
+            {{ form.variant.errors }}
+          </div>
+        </div>
+        <div class="editor-group" id="group-barcode">
+          <label for="{{ form.barcode.id_for_label }}">{{ form.barcode.label }}</label>
+          {{ form.barcode }}
+          {{ form.barcode.errors }}
+        </div>
+        <div class="editor-row">
+          <div class="editor-group" id="group-category">
+            <label for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+            {{ form.category }}
+            {{ form.category.errors }}
+          </div>
+          <div class="editor-group" id="group-new_category">
+            <label for="{{ form.new_category.id_for_label }}">{{ form.new_category.label }}</label>
+            {{ form.new_category }}
+            {% if form.new_category.help_text %}<small class="field-help">{{ form.new_category.help_text }}</small>{% endif %}
+            {{ form.new_category.errors }}
+          </div>
+        </div>
+      </section>
+
+      <section class="editor-card">
+        <h2>Pricing &amp; pack setup</h2>
+        <p class="editor-card-sub">Unit selling price is required for checkout and stock approval. Pack fields are optional.</p>
+        <div class="editor-row">
+          <div class="editor-group" id="group-selling_price">
+            <label for="{{ form.selling_price.id_for_label }}">{{ form.selling_price.label }}</label>
+            {{ form.selling_price }}
+            {{ form.selling_price.errors }}
+          </div>
+          {% if "cost_price" in form.fields %}
+          <div class="editor-group" id="group-cost_price">
+            <label for="{{ form.cost_price.id_for_label }}">{{ form.cost_price.label }}</label>
+            {{ form.cost_price }}
+            {{ form.cost_price.errors }}
+          </div>
+          {% endif %}
+        </div>
+        <div class="editor-row">
+          <div class="editor-group" id="group-units_per_pack">
+            <label for="{{ form.units_per_pack.id_for_label }}">{{ form.units_per_pack.label }}</label>
+            {{ form.units_per_pack }}
+            {% if form.units_per_pack.help_text %}<small class="field-help">{{ form.units_per_pack.help_text }}</small>{% endif %}
+            {{ form.units_per_pack.errors }}
+          </div>
+          <div class="editor-group" id="group-pack_selling_price">
+            <label for="{{ form.pack_selling_price.id_for_label }}">{{ form.pack_selling_price.label }}</label>
+            {{ form.pack_selling_price }}
+            {% if form.pack_selling_price.help_text %}<small class="field-help">{{ form.pack_selling_price.help_text }}</small>{% endif %}
+            {{ form.pack_selling_price.errors }}
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Stock Snapshot + Photo + Status -->
+    <div class="product-editor-col">
+      <section class="editor-card">
+        <h2>Stock &amp; alerts</h2>
+        <p class="editor-card-sub">Quantities are updated through Supplier Receipts or Stocktake so every change is audited.</p>
+        {% if product %}
+        <div class="editor-stock-stat">
+          <span style="font-size:13px;font-weight:600;color:var(--muted);">Current live stock</span>
+          <div style="text-align:right;">
+            <strong>{{ product.stock_on_hand }} unit{{ product.stock_on_hand|pluralize }}</strong>
+            {% if product.units_per_pack %}
+              <div style="font-size:12px;color:var(--muted);">{{ product.stock_pack_count }} pack{{ product.stock_pack_count|pluralize }} + {{ product.stock_loose_units }} loose</div>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+        <div class="editor-group" id="group-reorder_level">
+          <label for="{{ form.reorder_level.id_for_label }}">Low-stock alert level</label>
+          {{ form.reorder_level }}
+          {{ form.reorder_level.errors }}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          {% if can_open_receipts %}<a class="button" href="{% url 'receive_stock' %}">Supplier Receipts</a>{% endif %}
+          {% if can_open_stocktakes %}<a class="button" href="{% url 'stocktake_list' %}">Stocktake</a>{% endif %}
+        </div>
+      </section>
+
+      <section class="editor-card">
+        <h2>Product photo</h2>
+        <p class="editor-card-sub">Optional image shown on POS and the catalogue.</p>
+        <div class="editor-group" id="group-image">
+          {% if product and product.image %}
+            <img src="{{ product.image.url }}" alt="{{ product.name }}" class="editor-photo-preview" id="current-product-photo">
+          {% else %}
+            <div class="editor-photo-empty" id="current-product-photo-empty">No photo uploaded</div>
+          {% endif %}
+          {{ form.image }}
+          {{ form.image.errors }}
+        </div>
+      </section>
+
+      {% if "is_active" in form.fields %}
+      <section class="editor-card">
+        <h2>Visibility</h2>
+        <label class="editor-toggle-row" for="{{ form.is_active.id_for_label }}">
+          {{ form.is_active }}
+          <span>Active product (available for sale on POS)</span>
+        </label>
+        {{ form.is_active.errors }}
+      </section>
+      {% endif %}
     </div>
   </div>
-</section>
 
-{% if active_stocktake_count %}
-<section class="panel" style="border-left:4px solid var(--warning, #b7791f);margin-bottom:16px;">
-  <strong>Active stocktake controls this product's quantity.</strong>
-  <p style="margin:6px 0 10px;color:var(--muted);">Product details can still be edited here, while stock quantity remains managed inside the active stocktake.</p>
-  <a class="button" href="{% url 'stocktake_detail' active_stocktake_count.session_id %}">Open {{ active_stocktake_count.session.name }}</a>
-</section>
-{% endif %}
-
-<form class="form panel" method="post" enctype="multipart/form-data">
-  {% csrf_token %}
-  {{ form.non_field_errors }}
-  {% for field in form %}
-    <div class="form-group" id="group-{{ field.name }}">
-      <label>{{ field.label }} {{ field }}</label>
-      {% if field.help_text %}<small class="field-help">{{ field.help_text }}</small>{% endif %}
-      {{ field.errors }}
-    </div>
-  {% endfor %}
-  <button class="button primary">Save Product</button>
+  <div class="editor-mobile-save">
+    <button type="submit" class="button primary wide">Save Product</button>
+    <a class="button wide" href="{% url 'product_list' %}">Cancel</a>
+  </div>
 </form>
 
 <!-- Camera Capture UI Modal -->
@@ -66,11 +308,9 @@
     const fileInput = document.querySelector('input[type="file"][name="image"]');
     if (!fileInput) return;
 
-    // 1. Enable direct camera capture for mobile browsers
     fileInput.setAttribute("accept", "image/*");
     fileInput.setAttribute("capture", "environment");
 
-    // 2. Add custom Webcam button for desktop fallback
     const formGroup = document.getElementById("group-image");
     if (formGroup) {
       const cameraBtn = document.createElement("button");
@@ -83,7 +323,6 @@
       cameraBtn.innerHTML = "📷 Use Live Camera";
       formGroup.appendChild(cameraBtn);
 
-      // Create preview container
       const previewContainer = document.createElement("div");
       previewContainer.style.marginTop = "10px";
       previewContainer.style.display = "none";
@@ -131,7 +370,6 @@
           dt.items.add(file);
           fileInput.files = dt.files;
 
-          // Render live preview on form
           previewContainer.innerHTML = `
             <div style="position: relative; display: inline-block;">
               <img src="${URL.createObjectURL(blob)}" style="max-width: 150px; border-radius: 8px; border: 1px solid var(--line);">
@@ -140,7 +378,6 @@
             <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--success);">Photo captured successfully!</p>
           `;
           previewContainer.style.display = "block";
-
           stopCamera();
         }, "image/jpeg");
       });
@@ -154,7 +391,7 @@
 <script>
   document.addEventListener("DOMContentLoaded", () => {
     if (!window.InventoryEntry) return;
-    const form = document.querySelector("form.form");
+    const form = document.getElementById("product-editor-form");
     if (!form) return;
     window.InventoryEntry.enhanceSuggestionInputs(form);
     const searchUrl = "{% url 'api_product_search' %}";

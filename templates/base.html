@@ -30,7 +30,16 @@
   <div class="app-content">
     <main class="page {% block page_class %}{% endblock %}">
       {% if user.is_authenticated %}{% if user.is_superuser or perms.inventory.override_insufficient_stock or perms.inventory.change_selling_price %}
-        <div id="manager-override-banner" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--amber-tint);border:1.5px solid var(--amber-line);box-shadow:var(--shadow-card);" role="alert" aria-live="polite"></div>
+        <div id="manager-approval-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,19,0.55);z-index:1200;justify-content:center;align-items:center;padding:16px;" role="dialog" aria-modal="true" aria-labelledby="mam-title">
+          <div style="background:var(--panel);border:1.5px solid var(--amber-line);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);max-width:560px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;background:var(--amber-tint);border-bottom:1px solid var(--amber-line);">
+              <strong id="mam-title" style="font-size:16px;color:var(--ink);">Pending POS Approvals</strong>
+              <button type="button" id="mam-minimize-btn" class="button" style="min-height:34px;padding:5px 12px;font-size:12.5px;">Minimize</button>
+            </div>
+            <div id="mam-body" style="padding:14px 18px;overflow-y:auto;display:grid;gap:10px;"></div>
+          </div>
+        </div>
+        <button type="button" id="manager-approval-pill" style="display:none;position:fixed;right:18px;bottom:18px;z-index:1190;background:var(--amber);color:#fff;border:0;border-radius:999px;padding:10px 16px;font-weight:700;font-size:13.5px;box-shadow:var(--shadow-lg);cursor:pointer;"></button>
       {% endif %}{% endif %}
       {% if user.is_authenticated %}{% if user.is_superuser or perms.inventory.view_daily_close %}
         <div id="eod-notification-banner" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:12px;background:#f4fbf9;border:1.5px solid #9fd4c7;box-shadow:var(--shadow-card);" role="status" aria-live="polite"></div>
@@ -91,13 +100,19 @@
   {% if user.is_authenticated %}{% if user.is_superuser or perms.inventory.override_insufficient_stock or perms.inventory.change_selling_price %}
   <script>
     (() => {
-      const banner = document.getElementById("manager-override-banner");
-      if (!banner) return;
+      const modal = document.getElementById("manager-approval-modal");
+      const modalTitle = document.getElementById("mam-title");
+      const modalBody = document.getElementById("mam-body");
+      const minBtn = document.getElementById("mam-minimize-btn");
+      const pill = document.getElementById("manager-approval-pill");
+      if (!modal || !modalBody || !pill) return;
+
       const canStockOverride = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.override_insufficient_stock|yesno:"true,false" }};
       const canPriceEdit = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.change_selling_price|yesno:"true,false" }};
       const canEditPackSize = {{ user.is_superuser|yesno:"true,false" }} || {{ perms.inventory.edit_products|yesno:"true,false" }};
       const stockPendingUrl = "{% url 'api_pos_override_pending' %}";
       const pricePendingUrl = "{% url 'api_pos_price_flag_pending' %}";
+      const DISMISS_KEY = "mam_dismissed_sig";
       const csrfToken = () => {
         const input = document.querySelector("[name=csrfmiddlewaretoken]");
         if (input && input.value) return input.value;
@@ -108,6 +123,24 @@
       let lastSig = "";
       let polling = false;
       const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+      const getDismissed = () => { try { return sessionStorage.getItem(DISMISS_KEY) || ""; } catch (_) { return ""; } };
+      const setDismissed = (val) => { try { if (val) sessionStorage.setItem(DISMISS_KEY, val); else sessionStorage.removeItem(DISMISS_KEY); } catch (_) {} };
+
+      if (minBtn) {
+        minBtn.addEventListener("click", () => {
+          modal.style.display = "none";
+          if (lastSig) {
+            setDismissed(lastSig);
+            pill.style.display = "inline-flex";
+          }
+        });
+      }
+      pill.addEventListener("click", () => {
+        setDismissed("");
+        pill.style.display = "none";
+        modal.style.display = "flex";
+      });
 
       async function decideStock(token, decision) {
         try {
@@ -155,7 +188,7 @@
 
       async function poll() {
         if (polling || document.hidden || !navigator.onLine) return;
-        if (banner.contains(document.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+        if (modal.contains(document.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
           return;
         }
         polling = true;
@@ -171,8 +204,10 @@
           if (!total) {
             knownKeys = new Set();
             lastSig = "";
-            banner.style.display = "none";
-            banner.replaceChildren();
+            setDismissed("");
+            modal.style.display = "none";
+            pill.style.display = "none";
+            modalBody.replaceChildren();
             return;
           }
 
@@ -187,57 +222,55 @@
           if (sig === lastSig) return;
           lastSig = sig;
 
-          banner.replaceChildren();
-          const heading = document.createElement("div");
-          heading.style.cssText = "font-weight:700;font-size:14px;margin-bottom:8px;color:var(--ink);";
-          heading.textContent = `Pending POS Approvals (${total})`;
-          banner.appendChild(heading);
+          if (modalTitle) modalTitle.textContent = `Pending POS Approvals (${total})`;
+          pill.textContent = `Pending Approvals (${total})`;
+          modalBody.replaceChildren();
 
           stockList.forEach((req) => {
             const row = document.createElement("div");
-            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:9px;margin-top:6px;";
+            row.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;";
             const info = document.createElement("div");
-            info.style.fontSize = "13px";
+            info.style.fontSize = "13.5px";
             const summary = (req.items || []).map((i) => `${esc(i.name)} (on record ${i.available_stock}, selling ${i.requested_base})`).join(" · ");
-            info.innerHTML = `<span class="badge badge-low" style="margin-right:6px;">Stock</span><strong>${esc(req.cashier)}</strong>: ${summary}`;
+            info.innerHTML = `<span class="badge badge-low" style="margin-right:6px;">Stock Override</span><strong>${esc(req.cashier)}</strong>: ${summary}`;
             const actions = document.createElement("div");
-            actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+            actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
             const approveBtn = document.createElement("button");
             approveBtn.type = "button";
             approveBtn.className = "button primary";
-            approveBtn.style.cssText = "min-height:34px;padding:5px 12px;font-size:13px;";
-            approveBtn.textContent = "Approve";
+            approveBtn.style.cssText = "min-height:38px;padding:6px 14px;font-size:13.5px;";
+            approveBtn.textContent = "Approve Sale";
             approveBtn.addEventListener("click", () => decideStock(req.token, "approve"));
             const rejectBtn = document.createElement("button");
             rejectBtn.type = "button";
             rejectBtn.className = "button danger";
-            rejectBtn.style.cssText = "min-height:34px;padding:5px 12px;font-size:13px;";
+            rejectBtn.style.cssText = "min-height:38px;padding:6px 14px;font-size:13.5px;";
             rejectBtn.textContent = "Reject";
             rejectBtn.addEventListener("click", () => decideStock(req.token, "reject"));
             actions.append(approveBtn, rejectBtn);
             row.append(info, actions);
-            banner.appendChild(row);
+            modalBody.appendChild(row);
           });
 
           priceList.forEach((flag) => {
             const row = document.createElement("div");
-            row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:9px;margin-top:6px;";
+            row.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;";
             const info = document.createElement("div");
-            info.style.fontSize = "13px";
+            info.style.fontSize = "13.5px";
             const notePart = flag.cashier_note ? ` · “${esc(flag.cashier_note)}”` : "";
             const suggPart = flag.suggested_selling_price ? ` · suggested ₦${esc(flag.suggested_selling_price)}` : "";
             const uppPart = flag.suggested_units_per_pack ? ` · ${esc(flag.suggested_units_per_pack)} units/pack` : "";
-            info.innerHTML = `<span class="badge" style="margin-right:6px;background:var(--accent-tint);color:var(--accent-dark);">Price</span><strong>${esc(flag.cashier)}</strong> flagged <strong>${esc(flag.product_name)}${flag.variant ? " (" + esc(flag.variant) + ")" : ""}</strong> (now ₦${esc(flag.current_selling_price)}${suggPart}${uppPart}${notePart})`;
+            info.innerHTML = `<span class="badge" style="margin-right:6px;background:var(--accent-tint);color:var(--accent-dark);">Price Flag</span><strong>${esc(flag.cashier)}</strong> flagged <strong>${esc(flag.product_name)}${flag.variant ? " (" + esc(flag.variant) + ")" : ""}</strong> (now ₦${esc(flag.current_selling_price)}${suggPart}${uppPart}${notePart})`;
 
             const controls = document.createElement("div");
-            controls.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center;";
+            controls.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
             const unitInput = document.createElement("input");
             unitInput.type = "number";
             unitInput.min = "0.01";
             unitInput.step = "0.01";
             unitInput.placeholder = "Unit ₦";
             unitInput.value = flag.suggested_selling_price || (Number(flag.current_selling_price) > 0 ? flag.current_selling_price : "");
-            unitInput.style.cssText = "width:105px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
+            unitInput.style.cssText = "width:110px;min-height:38px;height:38px;padding:4px 8px;font-size:13.5px;";
             controls.appendChild(unitInput);
 
             let uppInput = null;
@@ -248,7 +281,7 @@
               uppInput.max = "1000";
               uppInput.placeholder = "Units/pack";
               uppInput.value = flag.suggested_units_per_pack || flag.units_per_pack || "";
-              uppInput.style.cssText = "width:96px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
+              uppInput.style.cssText = "width:100px;min-height:38px;height:38px;padding:4px 8px;font-size:13.5px;";
               controls.appendChild(uppInput);
             }
 
@@ -260,27 +293,34 @@
               packInput.step = "0.01";
               packInput.placeholder = flag.units_per_pack ? `Pack (${flag.units_per_pack}) ₦` : "Pack ₦";
               packInput.value = flag.suggested_pack_selling_price || flag.current_pack_selling_price || "";
-              packInput.style.cssText = "width:115px;min-height:34px;height:34px;padding:4px 8px;font-size:13px;";
+              packInput.style.cssText = "width:118px;min-height:38px;height:38px;padding:4px 8px;font-size:13.5px;";
               controls.appendChild(packInput);
             }
 
             const saveBtn = document.createElement("button");
             saveBtn.type = "button";
             saveBtn.className = "button primary";
-            saveBtn.style.cssText = "min-height:34px;padding:5px 12px;font-size:13px;";
+            saveBtn.style.cssText = "min-height:38px;padding:6px 14px;font-size:13.5px;";
             saveBtn.textContent = "Update Price";
             saveBtn.addEventListener("click", () => decidePrice(flag.token, "approve", unitInput, packInput, uppInput));
             const rejectBtn = document.createElement("button");
             rejectBtn.type = "button";
             rejectBtn.className = "button danger";
-            rejectBtn.style.cssText = "min-height:34px;padding:5px 12px;font-size:13px;";
+            rejectBtn.style.cssText = "min-height:38px;padding:6px 14px;font-size:13.5px;";
             rejectBtn.textContent = "Reject";
             rejectBtn.addEventListener("click", () => decidePrice(flag.token, "reject"));
             controls.append(saveBtn, rejectBtn);
             row.append(info, controls);
-            banner.appendChild(row);
+            modalBody.appendChild(row);
           });
-          banner.style.display = "block";
+
+          if (getDismissed() === sig) {
+            modal.style.display = "none";
+            pill.style.display = "inline-flex";
+          } else {
+            pill.style.display = "none";
+            modal.style.display = "flex";
+          }
         } catch (_) {
         } finally {
           polling = false;
