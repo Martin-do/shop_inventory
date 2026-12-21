@@ -3,32 +3,37 @@ from decimal import Decimal
 from django import forms
 from django.contrib.auth.models import User
 
-from .models import Category, Product, Customer, StoreSettings, UserProfile, StockMovement
+from .models import Category, Product, Customer, StoreSettings, UserProfile
 
 
 class ProductForm(forms.ModelForm):
-    opening_stock = forms.IntegerField(min_value=0, initial=0, required=False)
-    total_stock = forms.IntegerField(min_value=0, required=False, label="Total Available Stock")
-    adjustment_note = forms.CharField(
-        max_length=240,
-        required=False,
-        help_text="Optional reason if adjusting total stock.",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Audit correction, spoiled goods"}),
-    )
     new_category = forms.CharField(
         max_length=120,
         required=False,
         help_text="Type a name here to create a new category (used if set).",
-        widget=forms.TextInput(attrs={"placeholder": "Or type a new category", "autocomplete": "off"}),
+        widget=forms.TextInput(attrs={
+            "placeholder": "Or type a new category",
+            "autocomplete": "off",
+            "data-suggest-field": "category",
+        }),
     )
 
     class Meta:
         model = Product
         fields = ["name", "variant", "barcode", "category", "cost_price", "selling_price", "units_per_pack", "pack_selling_price", "reorder_level", "image", "is_active"]
         widgets = {
-            "name": forms.TextInput(attrs={"autofocus": True}),
+            "name": forms.TextInput(attrs={
+                "autofocus": True,
+                "autocomplete": "off",
+                "data-suggest-field": "name",
+                "data-suggest-autofill": "product-details",
+            }),
             "barcode": forms.TextInput(attrs={"autocomplete": "off"}),
-            "variant": forms.TextInput(attrs={"placeholder": "e.g. 1L, 1.5L, Pack of 6"}),
+            "variant": forms.TextInput(attrs={
+                "placeholder": "e.g. 1L, 1.5L, Pack of 6",
+                "autocomplete": "off",
+                "data-suggest-field": "variant",
+            }),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -46,20 +51,15 @@ class ProductForm(forms.ModelForm):
         self.fields["pack_selling_price"].label = "Pack Selling Price (₦, optional)"
         self.fields["pack_selling_price"].widget.attrs.update({"min": 0, "step": "0.01", "placeholder": "Leave blank to use unit price × pack size"})
         if self.instance.pk:
-            # Editing an existing product: opening stock only applies on create.
-            self.fields.pop("opening_stock")
-            self.fields["total_stock"].initial = self.instance.stock_on_hand
-            self.order_fields(["name", "variant", "barcode", "category", "new_category", "cost_price", "selling_price", "units_per_pack", "pack_selling_price", "total_stock", "adjustment_note", "reorder_level", "image", "is_active"])
+            self.order_fields(["name", "variant", "barcode", "category", "new_category", "cost_price", "selling_price", "units_per_pack", "pack_selling_price", "reorder_level", "image", "is_active"])
         else:
             # Creating: new products are active by default; no toggle needed yet.
             self.fields.pop("is_active")
-            self.fields.pop("total_stock")
-            self.fields.pop("adjustment_note")
-            self.order_fields(["name", "variant", "barcode", "category", "new_category", "cost_price", "selling_price", "units_per_pack", "pack_selling_price", "reorder_level", "image", "opening_stock"])
+            self.order_fields(["name", "variant", "barcode", "category", "new_category", "cost_price", "selling_price", "units_per_pack", "pack_selling_price", "reorder_level", "image"])
         self._apply_field_permissions()
 
     def _apply_field_permissions(self):
-        """Hide or lock price and stock fields the signed-in account may not use.
+        """Hide or lock price fields the signed-in account may not use.
 
         A locked field is submitted back as its current value, so a hand-crafted
         POST cannot change it. With no user (internal use) nothing is restricted.
@@ -82,12 +82,6 @@ class ProductForm(forms.ModelForm):
         elif not can_change_cost:
             self.fields["cost_price"].disabled = True
 
-        if not has_access(self.user, "adjust_stock"):
-            self.fields.pop("total_stock", None)
-            self.fields.pop("adjustment_note", None)
-            if not editing and not has_access(self.user, "receive_stock"):
-                self.fields.pop("opening_stock", None)
-
     def clean_new_category(self):
         return self.cleaned_data.get("new_category", "").strip()
 
@@ -96,27 +90,7 @@ class ProductForm(forms.ModelForm):
         if new_category:
             category, _ = Category.objects.get_or_create(name=new_category)
             self.instance.category = category
-        
-        is_edit = bool(self.instance.pk)
-        old_stock = self.instance.stock_on_hand if is_edit else 0
-        
-        product = super().save(commit=commit)
-        
-        if is_edit and commit and "total_stock" in self.cleaned_data:
-            new_stock = self.cleaned_data.get("total_stock")
-            if new_stock is not None and new_stock != old_stock:
-                delta = new_stock - old_stock
-                adj_note = self.cleaned_data.get("adjustment_note", "").strip()
-                note = f"Manual adjustment: {old_stock} → {new_stock}"
-                if adj_note:
-                    note += f" ({adj_note})"
-                StockMovement.objects.create(
-                    product=product,
-                    movement_type=StockMovement.ADJUSTMENT,
-                    quantity=delta,
-                    note=note,
-                )
-        return product
+        return super().save(commit=commit)
 
     def clean_units_per_pack(self):
         value = self.cleaned_data.get("units_per_pack")

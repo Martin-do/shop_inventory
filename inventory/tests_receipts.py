@@ -419,3 +419,141 @@ class PersistentSupplierReceiptTests(TestCase):
         })
         self.assertEqual(Supplier.objects.count(), 1)
         self.assertEqual(StockReceipt.objects.filter(supplier_record=sup).count(), 2)
+
+    def test_supplier_and_receipt_list_search_filters_both_sections(self):
+        from .models import Supplier
+        sup_fidson = Supplier.objects.create(name="Fidson Pharma", phone="08011112222", notes="Monday deliveries")
+        sup_emzor = Supplier.objects.create(name="Emzor Labs", phone="08033334444", notes="Friday route")
+        StockReceipt.objects.create(
+            reference="Batch Alpha", supplier=sup_fidson.name, supplier_record=sup_fidson,
+            invoice_reference="INV-ALPHA", created_by=self.clerk,
+        )
+        StockReceipt.objects.create(
+            reference="Batch Beta", supplier=sup_emzor.name, supplier_record=sup_emzor,
+            invoice_reference="INV-BETA", created_by=self.clerk,
+        )
+
+        self.client.force_login(self.clerk)
+        by_name = self.client.get(reverse("receive_stock"), {"q": "Fidson"})
+        self.assertContains(by_name, "Fidson Pharma")
+        self.assertContains(by_name, "Batch Alpha")
+        self.assertNotContains(by_name, "Emzor Labs")
+        self.assertNotContains(by_name, "Batch Beta")
+
+        by_phone = self.client.get(reverse("receive_stock"), {"q": "0803333"})
+        self.assertContains(by_phone, "Emzor Labs")
+        self.assertContains(by_phone, "Batch Beta")
+        self.assertNotContains(by_phone, "Fidson Pharma")
+
+        by_notes = self.client.get(reverse("receive_stock"), {"q": "Monday"})
+        self.assertContains(by_notes, "Fidson Pharma")
+        self.assertNotContains(by_notes, "Emzor Labs")
+
+        by_invoice = self.client.get(reverse("receive_stock"), {"q": "INV-BETA"})
+        self.assertContains(by_invoice, "Batch Beta")
+        self.assertNotContains(by_invoice, "Batch Alpha")
+
+    def test_supplier_detail_shows_resume_open_draft_link(self):
+        from .models import Supplier
+        supplier = Supplier.objects.create(name="May & Baker")
+        draft = StockReceipt.objects.create(
+            reference="M&B Draft 1", supplier=supplier.name, supplier_record=supplier, created_by=self.clerk
+        )
+        self.client.force_login(self.clerk)
+        detail = self.client.get(reverse("stock_supplier_detail", args=[supplier.pk]))
+        self.assertContains(detail, "Resume open draft (M&amp;B Draft 1)")
+        self.assertContains(detail, reverse("stock_receipt_detail", args=[draft.pk]))
+
+    def test_receipt_add_line_set_mode_replaces_units_and_packs(self):
+        self.product.units_per_pack = 10
+        self.product.save(update_fields=["units_per_pack"])
+        receipt = StockReceipt.objects.create(reference="Edit Test", created_by=self.clerk)
+        url = reverse("stock_receipt_add_line", args=[receipt.pk])
+        self.client.force_login(self.clerk)
+
+        self.client.post(url, {"barcode": self.product.barcode, "quantity": "8"})
+        line = receipt.lines.get(product=self.product)
+        self.assertEqual(line.quantity_received, 8)
+
+        # Replace quantity in units mode using loose_units fallback
+        self.client.post(url, {
+            "barcode": self.product.barcode,
+            "line_action": "set",
+            "count_entry_mode": "units",
+            "loose_units": "5",
+            "quantity": "",
+            "note": "Corrected count",
+        })
+        line.refresh_from_db()
+        self.assertEqual(line.quantity_received, 5)
+        self.assertEqual(line.count_entry_mode, "units")
+        self.assertEqual(line.note, "Corrected count")
+
+        # Replace quantity in packs mode
+        self.client.post(url, {
+            "barcode": self.product.barcode,
+            "line_action": "set",
+            "count_entry_mode": "packs",
+            "units_per_pack": "10",
+            "pack_count": "2",
+            "loose_units": "3",
+        })
+        line.refresh_from_db()
+        self.assertEqual(line.quantity_received, 23)
+        self.assertEqual(line.count_entry_mode, "packs")
+        self.assertEqual(line.pack_count_entered, 2)
+        self.assertEqual(line.loose_units_entered, 3)
+
+    def test_receipt_detail_renders_unified_entry_workspace(self):
+        receipt = StockReceipt.objects.create(reference="Unified UI", created_by=self.clerk)
+        self.client.force_login(self.clerk)
+        res = self.client.get(reverse("stock_receipt_detail", args=[receipt.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "data-pack-counter")
+        self.assertContains(res, "Single units")
+        self.assertContains(res, "Packs + loose")
+        self.assertContains(res, 'id="start-camera"')
+        self.assertContains(res, 'data-suggest-field="name"')
+        self.assertContains(res, "inventory/inventory_entry.css")
+        self.assertContains(res, "inventory/inventory_entry.js")
+
+    def test_api_product_search_enriches_metadata_and_gates_cost_price(self):
+        from .models import Category
+
+        cat = Category.objects.create(name="Antibiotics")
+        product = Product.objects.create(
+            name="Cefuroxime",
+            variant="500mg",
+            category=cat,
+            barcode="MANUAL-TEST1234",
+            cost_price=Decimal("450.00"),
+            selling_price=Decimal("700.00"),
+            units_per_pack=10,
+            pack_selling_price=Decimal("6800.00"),
+            reorder_level=4,
+        )
+
+        # User without cost permission does not receive cost_price
+        cashier = User.objects.create_user("search-cashier", password="pw")
+        UserProfile.objects.create(user=cashier, role=UserProfile.ROLE_CASHIER)
+        self.client.force_login(cashier)
+        res_cashier = self.client.get(reverse("api_product_search"), {"q": "Antibiotics"})
+        self.assertEqual(res_cashier.status_code, 200)
+        results = res_cashier.json()["results"]
+        self.assertEqual(len(results), 1)
+        row = results[0]
+        self.assertEqual(row["id"], product.pk)
+        self.assertEqual(row["barcode_display"], "No barcode")
+        self.assertEqual(row["category"], "Antibiotics")
+        self.assertEqual(row["selling_price"], "700.00")
+        self.assertEqual(row["reorder_level"], 4)
+        self.assertEqual(row["pack_selling_price"], "6800.00")
+        self.assertNotIn("cost_price", row)
+
+        # Variant search matches and cost permission unlocks cost_price
+        owner = self.owner
+        self.client.force_login(owner)
+        res_owner = self.client.get(reverse("api_product_search"), {"q": "500mg"})
+        self.assertEqual(res_owner.status_code, 200)
+        owner_row = res_owner.json()["results"][0]
+        self.assertEqual(owner_row["cost_price"], "450.00")

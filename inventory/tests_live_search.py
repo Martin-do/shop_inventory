@@ -27,6 +27,7 @@ class LiveSearchUiTests(TestCase):
     def test_product_customer_sales_and_audit_searches_are_live(self):
         cases = [
             ("product_list", "#product-search-results"),
+            ("receive_stock", "#suppliers-receipts-results"),
             ("customer_list", "#customer-search-results"),
             ("sale_list", "#sale-search-results"),
             ("audit_history", "#audit-search-results"),

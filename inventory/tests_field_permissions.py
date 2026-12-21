@@ -105,14 +105,19 @@ class ProductFieldPermissionTests(TestCase):
         self._post(total_stock=999, adjustment_note="Trying to inflate stock")
         self.assertEqual(self.product.stock_on_hand, 10)
 
-    def test_stock_adjustment_works_with_permission_and_reason(self):
+    def test_product_form_does_not_adjust_stock_directly(self):
         grant(self.user, "adjust_stock")
+        form = self.client.get(self.url).context["form"]
+        self.assertNotIn("total_stock", form.fields)
+        self.assertNotIn("adjustment_note", form.fields)
         self._post(total_stock=12, adjustment_note="Recount after audit")
-        self.assertEqual(self.product.stock_on_hand, 12)
-        movement = StockMovement.objects.filter(movement_type=StockMovement.ADJUSTMENT).latest("id")
-        self.assertEqual(movement.actor, self.user)
+        self.assertEqual(self.product.stock_on_hand, 10)
+        self.assertEqual(
+            StockMovement.objects.filter(product=self.product, movement_type=StockMovement.ADJUSTMENT).count(),
+            0,
+        )
 
-    def test_active_stocktake_locks_product_page_total_stock_but_keeps_metadata_editable(self):
+    def test_active_stocktake_shows_banner_and_keeps_metadata_editable(self):
         grant(self.user, "adjust_stock")
         session = StocktakeSession.objects.create(
             name="Live Count",
@@ -129,8 +134,10 @@ class ProductFieldPermissionTests(TestCase):
             counted_by=self.user,
         )
 
-        form = self.client.get(self.url).context["form"]
-        self.assertTrue(form.fields["total_stock"].disabled)
+        get_response = self.client.get(self.url)
+        form = get_response.context["form"]
+        self.assertNotIn("total_stock", form.fields)
+        self.assertContains(get_response, "Active stocktake controls this product")
         response = self._post(
             name="Still editable",
             total_stock=99,

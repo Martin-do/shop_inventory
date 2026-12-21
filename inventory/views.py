@@ -270,20 +270,26 @@ def product_list(request):
 
 @role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK])
 def product_create(request):
+    from .permission_middleware import RECEIPT_ENTRY_PERMISSIONS, STOCKTAKE_ENTRY_PERMISSIONS
+
     form = ProductForm(request.POST or None, request.FILES or None, user=request.user)
     if request.method == "POST" and form.is_valid():
         product = form.save()
-        opening_stock = form.cleaned_data.get("opening_stock") or 0
-        if opening_stock:
-            StockMovement.objects.create(
-                product=product,
-                movement_type=StockMovement.RECEIVE,
-                quantity=opening_stock,
-                note="Opening stock",
-            )
-        messages.success(request, f"Product '{product.name}' created.")
+        messages.success(
+            request,
+            f"Product '{product.name}' created. Add stock through a Supplier Receipt or Stocktake.",
+        )
         return redirect("product_list")
-    return render(request, "inventory/product_form.html", {"form": form, "title": "Add Product"})
+    return render(
+        request,
+        "inventory/product_form.html",
+        {
+            "form": form,
+            "title": "Add Product",
+            "can_open_receipts": any(has_access(request.user, code) for code in RECEIPT_ENTRY_PERMISSIONS),
+            "can_open_stocktakes": any(has_access(request.user, code) for code in STOCKTAKE_ENTRY_PERMISSIONS),
+        },
+    )
 
 
 @role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK])
@@ -819,22 +825,42 @@ def api_product_search(request):
     query = request.GET.get("q", "").strip()
     if len(query) < 2:
         return JsonResponse({"results": []})
-    
-    products = Product.objects.filter(is_active=True).with_stock()
-    products = products.filter(Q(name__icontains=query) | Q(barcode__icontains=query))[:10]
-    
+
+    products = (
+        Product.objects.filter(is_active=True)
+        .select_related("category")
+        .with_stock()
+        .filter(
+            Q(name__icontains=query)
+            | Q(barcode__icontains=query)
+            | Q(variant__icontains=query)
+            | Q(category__name__icontains=query)
+        )
+        .order_by("name")[:12]
+    )
+
+    can_view_cost = has_access(request.user, "view_cost_price") or has_access(request.user, "change_cost_price")
     results = []
     for p in products:
-        results.append({
+        item = {
+            "id": p.pk,
             "name": p.name,
             "barcode": p.barcode,
+            "barcode_display": "No barcode" if p.barcode.startswith("MANUAL-") else p.barcode,
             "variant": p.variant or "",
+            "category": p.category.name if p.category else "",
             "price": str(p.selling_price),
+            "selling_price": str(p.selling_price),
+            "reorder_level": p.reorder_level,
             "units_per_pack": p.units_per_pack,
             "pack_price": str(p.effective_pack_selling_price) if p.effective_pack_selling_price is not None else None,
+            "pack_selling_price": str(p.pack_selling_price) if p.pack_selling_price is not None else "",
             "stock": p.stock_on_hand,
             "image_url": p.image.url if p.image else None,
-        })
+        }
+        if can_view_cost:
+            item["cost_price"] = str(p.cost_price)
+        results.append(item)
     return JsonResponse({"results": results})
 
 

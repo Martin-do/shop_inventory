@@ -30,7 +30,12 @@
     <label>Delivery note <span style="color:var(--muted);">(optional)</span>
       <input name="notes" placeholder="Optional delivery or condition notes">
     </label>
-    <button class="button primary" type="submit">Start New Delivery &amp; Add Products</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button class="button primary" type="submit">Start New Delivery &amp; Add Products</button>
+      {% if open_draft %}
+        <a class="button" href="{% url 'stock_receipt_detail' open_draft.pk %}">Resume open draft ({{ open_draft.reference }})</a>
+      {% endif %}
+    </div>
   </form>
 </section>
 {% endif %}

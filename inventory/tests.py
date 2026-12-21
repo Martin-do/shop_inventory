@@ -167,7 +167,7 @@ class ProductViewTests(TestCase):
         self.user = User.objects.create_user("cashier", password="pw", is_staff=True)
         self.client.force_login(self.user)
 
-    def test_create_with_opening_stock_records_movement(self):
+    def test_create_ignores_opening_stock_and_starts_at_zero(self):
         response = self.client.post(reverse("product_create"), {
             "name": "Widget",
             "barcode": "9001",
@@ -177,7 +177,8 @@ class ProductViewTests(TestCase):
         })
         self.assertRedirects(response, reverse("product_list"))
         product = Product.objects.get(barcode="9001")
-        self.assertEqual(product.stock_on_hand, 8)
+        self.assertEqual(product.stock_on_hand, 0)
+        self.assertFalse(StockMovement.objects.filter(product=product).exists())
 
     def test_update_changes_price(self):
         product = make_product(barcode="9002", selling_price="10.00")
@@ -526,7 +527,7 @@ class RoleAndOfflineTests(TestCase):
         self.assertEqual(self.client.get(reverse("pos")).status_code, 200)
         self.assertEqual(self.client.get(reverse("reports")).status_code, 200)
 
-    def test_edit_product_stock_adjustment(self):
+    def test_edit_product_form_is_catalogue_only(self):
         self.client.login(username="admin_user", password="pw")
         form = ProductForm(
             data={
@@ -540,14 +541,12 @@ class RoleAndOfflineTests(TestCase):
             },
             instance=self.product,
         )
+        self.assertNotIn("total_stock", form.fields)
+        self.assertNotIn("adjustment_note", form.fields)
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
-        self.assertEqual(self.product.stock_on_hand, 25)
-
-        movement = StockMovement.objects.filter(movement_type=StockMovement.ADJUSTMENT).first()
-        self.assertIsNotNone(movement)
-        self.assertEqual(movement.quantity, 15)
-        self.assertIn("Audit correction", movement.note)
+        self.assertEqual(self.product.stock_on_hand, 10)
+        self.assertFalse(StockMovement.objects.filter(movement_type=StockMovement.ADJUSTMENT).exists())
 
     def test_receive_stock_uses_pending_receipt_workflow(self):
         from .models import StockReceipt

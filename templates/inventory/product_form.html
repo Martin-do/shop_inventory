@@ -1,14 +1,34 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ title }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">{% endblock %}
 {% block content %}
 <section class="heading">
   <h1>{{ title }}</h1>
 </section>
 
+<section class="panel" style="margin-bottom:16px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+    <div>
+      <strong>Catalogue details only.</strong>
+      <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
+        {% if product %}
+          Current live stock: <strong>{{ product.stock_on_hand }} unit{{ product.stock_on_hand|pluralize }}</strong>.
+        {% endif %}
+        Stock quantities are updated through a Supplier Receipt or Stocktake so every change is reviewed and audited.
+      </p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      {% if can_open_receipts %}<a class="button" href="{% url 'receive_stock' %}">Supplier Receipts</a>{% endif %}
+      {% if can_open_stocktakes %}<a class="button" href="{% url 'stocktake_list' %}">Stocktake</a>{% endif %}
+    </div>
+  </div>
+</section>
+
 {% if active_stocktake_count %}
 <section class="panel" style="border-left:4px solid var(--warning, #b7791f);margin-bottom:16px;">
   <strong>Active stocktake controls this product's quantity.</strong>
-  <p style="margin:6px 0 10px;color:var(--muted);">Product details can still be edited here, but Total Available Stock is locked to prevent it from drifting away from the pending count.</p>
+  <p style="margin:6px 0 10px;color:var(--muted);">Product details can still be edited here, while stock quantity remains managed inside the active stocktake.</p>
   <a class="button" href="{% url 'stocktake_detail' active_stocktake_count.session_id %}">Open {{ active_stocktake_count.session.name }}</a>
 </section>
 {% endif %}
@@ -125,6 +145,22 @@
         }, "image/jpeg");
       });
     }
+  });
+</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'inventory/inventory_entry.js' %}?v=20261220-1"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!window.InventoryEntry) return;
+    const form = document.querySelector("form.form");
+    if (!form) return;
+    window.InventoryEntry.enhanceSuggestionInputs(form);
+    const searchUrl = "{% url 'api_product_search' %}";
+    form.querySelectorAll("[data-suggest-field]").forEach((input) => {
+      window.InventoryEntry.bindSuggestions(input, { url: searchUrl });
+    });
   });
 </script>
 {% endblock %}

@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Count {{ zone.name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">{% endblock %}
 {% block content %}
 <style>
 .scan-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);gap:18px}
@@ -906,4 +908,8 @@
  window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
 })();
 </script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'inventory/inventory_entry.js' %}?v=20261220-1"></script>
 {% endblock %}

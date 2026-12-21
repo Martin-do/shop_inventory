@@ -9,6 +9,13 @@
   {% if can_receive_stock %}<a class="button" href="{% url 'stock_receipt_create' %}">Custom Receipt</a>{% endif %}
 </section>
 
+<form class="search" method="get" data-live-search data-live-target="#suppliers-receipts-results">
+  <input name="q" value="{{ query }}" placeholder="Search suppliers by name, phone, notes, or receipt reference" autocomplete="off">
+  <button type="submit">Search</button>
+  {% if query %}<a class="button" href="{% url 'receive_stock' %}">Clear</a>{% endif %}
+</form>
+
+<div id="suppliers-receipts-results" aria-live="polite">
 <section class="panel" style="margin-bottom:20px;">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
     <div>
@@ -59,7 +66,7 @@
     {% endfor %}
   </div>
   {% else %}
-  <p style="margin:0;color:var(--muted);font-size:13px;">No suppliers saved yet. Click <strong>+ Add Supplier</strong> above to add your regular suppliers.</p>
+  <p style="margin:0;color:var(--muted);font-size:13px;">{% if query %}No suppliers match "{{ query }}".{% else %}No suppliers saved yet. Click <strong>+ Add Supplier</strong> above to add your regular suppliers.{% endif %}</p>
   {% endif %}
 </section>
 
@@ -89,9 +96,10 @@
         <td style="padding-right:20px;"><a class="button" href="{% url 'stock_receipt_detail' receipt.pk %}">Open</a></td>
       </tr>
       {% empty %}
-      <tr><td colspan="7" style="padding:24px 20px;color:var(--muted);">No stock receipts yet.</td></tr>
+      <tr><td colspan="7" style="padding:24px 20px;color:var(--muted);">{% if query %}No stock receipts match "{{ query }}".{% else %}No stock receipts yet.{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
+</div>
 {% endblock %}

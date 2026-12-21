@@ -29,6 +29,8 @@ def api_active_catalog(request):
 
 @role_required([UserProfile.ROLE_ADMIN, UserProfile.ROLE_STOCK_CLERK])
 def product_update(request, pk):
+    from .permission_middleware import RECEIPT_ENTRY_PERMISSIONS, STOCKTAKE_ENTRY_PERMISSIONS
+
     product = get_object_or_404(Product, pk=pk)
     active_stocktake_count = (
         product.stocktake_counts.select_related("session", "zone")
@@ -42,26 +44,9 @@ def product_update(request, pk):
         .order_by("-session__created_at", "zone__name")
         .first()
     )
-    before_stock = product.stock_on_hand
     form = AuditedProductForm(request.POST or None, request.FILES or None, instance=product, user=request.user)
-    if active_stocktake_count and "total_stock" in form.fields:
-        form.fields["total_stock"].disabled = True
-        form.fields["total_stock"].help_text = (
-            "Quantity is controlled by the active stocktake. Edit the counted quantity "
-            "inside the stocktake so the pending count and live stock do not diverge."
-        )
     if request.method == "POST" and form.is_valid():
         product = form.save()
-        after_stock = product.stock_on_hand
-        if after_stock != before_stock:
-            actor = request.user.get_full_name() or request.user.username
-            movement = StockMovement.objects.filter(
-                product=product,
-                movement_type=StockMovement.ADJUSTMENT,
-            ).order_by("-id").first()
-            if movement:
-                movement.note = f"{movement.note} | By: {actor}"[:240]
-                movement.save(update_fields=["note"])
         messages.success(request, f"Product '{product.name}' updated.")
         return redirect("product_list")
     return render(
@@ -69,8 +54,11 @@ def product_update(request, pk):
         "inventory/product_form.html",
         {
             "form": form,
+            "product": product,
             "title": f"Edit Product: {product.name}",
             "active_stocktake_count": active_stocktake_count,
+            "can_open_receipts": any(has_access(request.user, code) for code in RECEIPT_ENTRY_PERMISSIONS),
+            "can_open_stocktakes": any(has_access(request.user, code) for code in STOCKTAKE_ENTRY_PERMISSIONS),
         },
     )
 

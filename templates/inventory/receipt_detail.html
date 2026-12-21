@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ receipt.reference }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'inventory/inventory_entry.css' %}?v=20261220-1">{% endblock %}
 {% block content %}
 {% include "inventory/_price_gate_banner.html" %}
 <section class="heading">
   <div>
-    <a href="{% url 'receive_stock' %}" style="font-size:13px;">← Stock receipts</a>
+    <a href="{% url 'receive_stock' %}" style="font-size:13px;">← Stock receipts &amp; suppliers</a>
     <h1 style="margin-top:8px;">{{ receipt.reference }}</h1>
     <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">
       {% if receipt.supplier_record %}
@@ -30,56 +32,120 @@
 {% if receipt.status == "draft" and can_receive_stock %}
 <section class="panel" style="margin-bottom:18px;">
   <h2 style="margin-top:0;">Add delivered product</h2>
-  <p style="color:var(--muted);font-size:13px;">Search or scan an existing product. If it is new, fill the product details. Quantities remain pending until approval.</p>
+  <p style="color:var(--muted);font-size:13px;">Scan or search an existing product, or click <strong>+ Add a new product</strong>. Choose Single units or Packs + loose below. Quantities remain pending until approval.</p>
+
+  <div class="camera-wrap" id="camera-wrap" hidden><video id="camera" playsinline muted></video><div class="scan-line"></div></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+    <button type="button" class="button primary" id="start-camera">Start Camera Scanner</button>
+    <button type="button" class="button" id="stop-camera" disabled>Stop Camera</button>
+    <label class="button" style="cursor:pointer;">Scan from photo<input id="photo-input" type="file" accept="image/*" capture="environment" hidden></label>
+  </div>
+  <p class="form-note" style="color:var(--muted);font-size:12px;margin:0 0 12px;">Live camera scanning requires HTTPS. Manual entry and Bluetooth/USB scanners work over the local IP address.</p>
+
   <form method="post" action="{% url 'stock_receipt_add_line' receipt.pk %}" id="receipt-line-form" class="form">
     {% csrf_token %}
-    <label>Barcode / product search
-      <div style="position:relative;">
-        <input type="hidden" name="barcode" id="receipt-selected-barcode">
+    <input type="hidden" name="barcode" id="receipt-selected-barcode">
+    <input type="hidden" name="line_action" id="receipt-line-action" value="add">
+
+    <label for="receipt-product-search">Barcode / product search</label>
+    <div class="suggest-wrap">
+      <div class="lookup-row">
         <input id="receipt-product-search" autocomplete="off" placeholder="Scan barcode or type product name">
-        <div id="receipt-product-suggestions" class="panel" style="display:none;position:absolute;z-index:40;top:100%;left:0;right:0;padding:6px;max-height:260px;overflow:auto;"></div>
+        <button class="button" type="button" id="receipt-lookup-btn">Find product</button>
       </div>
-    </label>
-    <div id="receipt-found-product" style="display:none;padding:10px 12px;border:1px solid var(--line);border-radius:10px;"></div>
+      <div id="receipt-product-suggestions" class="suggest-menu" hidden></div>
+    </div>
 
     {% if can_create_products %}
-    <details id="new-product-details" style="margin:8px 0;">
-      <summary style="cursor:pointer;font-weight:600;">New product details</summary>
-      <div class="form" style="margin-top:12px;">
-        <label>Product name<input name="name"></label>
-        <label>Variant / size<input name="variant"></label>
-        <label>Category<input name="category"></label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <label>Selling price<input name="selling_price" type="number" min="0" step="0.01"></label>
-          {% if can_change_cost %}<label>Cost price<input name="cost_price" type="number" min="0" step="0.01"></label>{% endif %}
-        </div>
-        <label>Pack selling price <span style="color:var(--muted);">(optional)</span><input name="pack_selling_price" type="number" min="0" step="0.01" placeholder="Defaults to unit price × pack size"></label>
-        <label>Low-stock alert level<input name="reorder_level" type="number" min="0" value="5"></label>
-      </div>
-    </details>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+      <button class="button" type="button" id="receipt-open-new-product">+ Add a new product</button>
+    </div>
     {% endif %}
 
-    <label>Units per pack <span style="color:var(--muted);">(optional)</span><input name="units_per_pack" id="receipt-units-per-pack" type="number" min="2" placeholder="e.g. 10 or 12"></label>
-    <div style="display:grid;grid-template-columns:180px 1fr;gap:12px;align-items:end;">
-      <label>Count received stock as
-        <select name="count_entry_mode" id="receipt-entry-mode">
-          <option value="units">Total units</option>
-          <option value="packs">Packs + loose units</option>
-        </select>
-      </label>
-      <label>Line note<input name="note" maxlength="240" placeholder="Optional condition or delivery note"></label>
-    </div>
-    <div id="receipt-unit-entry">
-      <label>Quantity received (units)<input name="quantity" id="receipt-quantity" type="number" min="1"></label>
-    </div>
-    <div id="receipt-pack-entry" style="display:none;padding:12px;border:1px dashed var(--line-strong);border-radius:10px;">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-        <label>Full packs<input name="pack_count" id="receipt-pack-count" type="number" min="0" value="0"></label>
-        <label>Loose units<input name="loose_units" id="receipt-loose-units" type="number" min="0" value="0"></label>
+    <div id="receipt-found-product" class="product-banner" style="display:none;" role="status" aria-live="polite"></div>
+
+    {% if can_create_products %}
+    <div class="unknown-card" id="new-product-card" hidden style="margin:10px 0;">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:start;">
+        <div>
+          <h3 style="margin:0;">New product details</h3>
+          <p style="margin:4px 0 10px;color:var(--muted);font-size:13px;">Use this when the delivered item is not in the catalogue yet. Leave barcode blank to generate an internal stock code automatically.</p>
+        </div>
+        <button type="button" class="link-button" id="receipt-close-new-product" aria-label="Close">×</button>
       </div>
-      <strong id="receipt-pack-total" style="display:block;margin-top:8px;">Set units per pack to calculate total.</strong>
+      <div class="form">
+        <label>Barcode <span style="color:var(--muted);">(optional)</span>
+          <input id="receipt-new-barcode" placeholder="Scan/type barcode, or leave blank" autocomplete="off">
+        </label>
+        <label>Product name
+          <div class="suggest-wrap">
+            <input name="name" id="receipt-new-name" data-suggest-field="name" data-suggest-autofill="product-details" autocomplete="off" placeholder="e.g. Peak Milk">
+            <div class="suggest-menu" data-suggest-menu="name" hidden></div>
+          </div>
+        </label>
+        <div class="details-grid">
+          <label>Variant / size
+            <div class="suggest-wrap">
+              <input name="variant" data-suggest-field="variant" autocomplete="off" placeholder="e.g. 400g">
+              <div class="suggest-menu" data-suggest-menu="variant" hidden></div>
+            </div>
+          </label>
+          <label>Category
+            <div class="suggest-wrap">
+              <input name="category" data-suggest-field="category" autocomplete="off" placeholder="e.g. Provisions">
+              <div class="suggest-menu" data-suggest-menu="category" hidden></div>
+            </div>
+          </label>
+        </div>
+        <div class="details-grid">
+          <label>Selling price<input name="selling_price" type="number" min="0" step="0.01" value="0"></label>
+          {% if can_change_cost %}<label>Cost price<input name="cost_price" type="number" min="0" step="0.01" value="0"></label>{% endif %}
+        </div>
+        <div class="details-grid">
+          <label>Low-stock alert level<input name="reorder_level" type="number" min="0" value="5"></label>
+          <label>Pack selling price <span style="color:var(--muted);">(optional)</span><input name="pack_selling_price" type="number" min="0" step="0.01" placeholder="Defaults to unit price × pack size"></label>
+        </div>
+      </div>
     </div>
-    <button class="button primary" type="submit">Add to Receipt</button>
+    {% endif %}
+
+    <div class="pack-entry" data-pack-counter>
+      <div class="pack-mode-toggle" role="group" aria-label="Counting mode">
+        <button type="button" class="pack-mode-btn is-active" data-entry-mode="units">Single units</button>
+        <button type="button" class="pack-mode-btn" data-entry-mode="packs">Packs + loose</button>
+      </div>
+      <p style="margin:0 0 8px;color:var(--muted);font-size:13px;" data-pack-help><strong>Quantity received:</strong> Enter total units delivered, or switch to Packs + loose.</p>
+      <input type="hidden" name="count_entry_mode" value="units">
+      <input type="hidden" name="quantity" id="receipt-quantity" value="">
+      <div class="pack-fields" data-pack-fields>
+        <div class="pack-count-grid is-single-mode">
+          <div data-pack-size-wrap hidden>
+            <label>Units per pack</label>
+            <input name="units_per_pack" id="receipt-units-per-pack" type="number" min="2" max="1000" inputmode="numeric" placeholder="e.g. 10 or 12">
+          </div>
+          <div data-pack-count-wrap hidden>
+            <label>Full packs</label>
+            <input name="pack_count" id="receipt-pack-count" type="number" min="0" value="0" max="9999" inputmode="numeric">
+          </div>
+          <div>
+            <label data-loose-label>Quantity received (units)</label>
+            <input name="loose_units" id="receipt-loose-units" type="number" min="0" value="0" max="9999" inputmode="numeric">
+          </div>
+        </div>
+        <div class="pack-total" data-pack-total>
+          <span>TOTAL TO RECEIVE</span>
+          <strong>0 units</strong>
+          <span class="pack-calculation">Enter the quantity delivered.</span>
+        </div>
+      </div>
+      <p class="pack-equivalent" data-pack-equivalent hidden></p>
+    </div>
+
+    <label>Line note<input name="note" id="receipt-line-note" maxlength="240" placeholder="Optional condition or delivery note"></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button class="button primary" type="submit" id="receipt-submit-btn">Add to Receipt</button>
+      <button class="button" type="button" id="receipt-cancel-edit" hidden>Cancel edit</button>
+    </div>
   </form>
 </section>
 {% endif %}
@@ -105,9 +171,25 @@
         <td>{{ line.entered_by.username }}</td>
         <td style="padding-right:20px;">
           {% if receipt.status == "draft" and can_receive_stock %}
-          <form method="post" action="{% url 'stock_receipt_remove_line' receipt.pk line.pk %}" onsubmit="return confirm('Remove this product from the draft receipt?');">
-            {% csrf_token %}<button class="button" type="submit">Remove</button>
-          </form>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button
+              type="button"
+              class="button receipt-edit-line"
+              data-barcode="{{ line.product.barcode }}"
+              data-name="{{ line.product.name }}"
+              data-variant="{{ line.product.variant }}"
+              data-qty="{{ line.quantity_received }}"
+              data-mode="{{ line.count_entry_mode }}"
+              data-packs="{{ line.pack_count_entered|default_if_none:'' }}"
+              data-loose="{{ line.loose_units_entered|default_if_none:'' }}"
+              data-units-per-pack="{{ line.units_per_pack_snapshot|default_if_none:line.product.units_per_pack|default_if_none:'' }}"
+              data-note="{{ line.note }}"
+              data-stock="{{ line.product.stock_on_hand }}"
+            >Edit</button>
+            <form method="post" action="{% url 'stock_receipt_remove_line' receipt.pk line.pk %}" onsubmit="return confirm('Remove this product from the draft receipt?');">
+              {% csrf_token %}<button class="button" type="submit">Remove</button>
+            </form>
+          </div>
           {% elif receipt.status == "submitted" and can_review %}
           <form method="post" action="{% url 'stock_receipt_review_line' receipt.pk line.pk %}" style="display:flex;gap:6px;align-items:center;">
             {% csrf_token %}
@@ -158,84 +240,226 @@
   <p style="margin-bottom:0;color:var(--muted);">Live stock was increased using the approved quantities above. Applied by {{ receipt.applied_by.username }}.</p>
 </section>
 {% endif %}
+{% endblock %}
 
+{% block extra_scripts %}
 {% if receipt.status == "draft" and can_receive_stock %}
+<script src="{% static 'inventory/inventory_entry.js' %}?v=20261220-1"></script>
 <script>
 (() => {
+  const IE = window.InventoryEntry;
+  if (!IE) return;
+
+  const form = document.getElementById("receipt-line-form");
   const input = document.getElementById("receipt-product-search");
+  const lookupBtn = document.getElementById("receipt-lookup-btn");
   const selectedBarcode = document.getElementById("receipt-selected-barcode");
+  const lineAction = document.getElementById("receipt-line-action");
   const menu = document.getElementById("receipt-product-suggestions");
   const found = document.getElementById("receipt-found-product");
-  const newDetails = document.getElementById("new-product-details");
-  const form = document.getElementById("receipt-line-form");
-  const mode = document.getElementById("receipt-entry-mode");
-  const unitEntry = document.getElementById("receipt-unit-entry");
-  const packEntry = document.getElementById("receipt-pack-entry");
-  const qty = document.getElementById("receipt-quantity");
-  const packCount = document.getElementById("receipt-pack-count");
-  const looseUnits = document.getElementById("receipt-loose-units");
+  const newCard = document.getElementById("new-product-card");
+  const openNewBtn = document.getElementById("receipt-open-new-product");
+  const closeNewBtn = document.getElementById("receipt-close-new-product");
+  const newBarcodeInput = document.getElementById("receipt-new-barcode");
+  const newNameInput = document.getElementById("receipt-new-name");
   const unitsPerPack = document.getElementById("receipt-units-per-pack");
-  const packTotal = document.getElementById("receipt-pack-total");
+  const noteInput = document.getElementById("receipt-line-note");
+  const submitBtn = document.getElementById("receipt-submit-btn");
+  const cancelEditBtn = document.getElementById("receipt-cancel-edit");
   const canEditProducts = {{ can_edit_products|yesno:"true,false" }};
-  if (!input || !menu || !selectedBarcode) return;
+  const searchUrl = "{% url 'api_product_search' %}";
+  if (!form || !input || !menu || !selectedBarcode) return;
+
   let timer = null;
   let controller = null;
   let reqSeq = 0;
   let lastScannedCode = "";
   let lastScannedAt = 0;
-  let selectedExistingProduct = false;
 
-  const hide = () => {
+  IE.bindPackCounter(form, {
+    totalFieldName: "quantity",
+    minTotal: 1,
+    maxQuantity: 9999,
+    maxUnitsPerPack: 1000,
+    unitLabel: "to receive",
+    singleLabel: "Quantity received (units)",
+    singleHelp: "<strong>Quantity received:</strong> Enter total units delivered, or switch to Packs + loose.",
+    packHelp: "<strong>Quantity received:</strong> Enter pack size, full packs, and any loose units.",
+    allowZero: false,
+    enforceLooseLtPack: true,
+  });
+
+  const hideMenu = () => {
     clearTimeout(timer);
     if (controller) controller.abort();
     reqSeq++;
-    menu.style.display = "none";
+    menu.hidden = true;
     menu.replaceChildren();
   };
-  const selectProduct = (product) => {
+
+  const setAddMode = () => {
+    lineAction.value = "add";
+    submitBtn.textContent = "Add to Receipt";
+    cancelEditBtn.hidden = true;
+  };
+
+  const resetFormState = () => {
+    setAddMode();
+    selectedBarcode.value = "";
+    input.value = "";
+    found.style.display = "none";
+    found.textContent = "";
+    if (newCard) newCard.hidden = true;
+    if (newBarcodeInput) newBarcodeInput.value = "";
+    if (unitsPerPack) {
+      unitsPerPack.value = "";
+      unitsPerPack.readOnly = false;
+    }
+    if (noteInput) noteInput.value = "";
+    const loose = document.getElementById("receipt-loose-units");
+    const packs = document.getElementById("receipt-pack-count");
+    if (loose) loose.value = "0";
+    if (packs) packs.value = "0";
+    IE.setPackEntryMode(form, "units", { clearPackSize: false });
+    input.focus();
+  };
+
+  const showNewProductCard = (prefillCode = "") => {
+    if (!newCard) return;
+    setAddMode();
+    newCard.hidden = false;
+    found.style.display = "none";
+    const code = (prefillCode || "").trim();
+    if (newBarcodeInput) newBarcodeInput.value = code;
+    selectedBarcode.value = code;
+    if (unitsPerPack) {
+      unitsPerPack.value = "";
+      unitsPerPack.readOnly = false;
+    }
+    IE.setPackEntryMode(form, "units", { clearPackSize: false });
+    setTimeout(() => (newNameInput || newBarcodeInput)?.focus(), 40);
+  };
+
+  const selectProduct = (product, existingEntry = null) => {
     selectedBarcode.value = product.barcode;
     input.value = "";
-    selectedExistingProduct = true;
-    found.textContent = product.name + (product.variant ? " (" + product.variant + ")" : "") +
-      " · Current stock: " + product.stock +
+    const label =
+      product.name +
+      (product.variant ? " (" + product.variant + ")" : "") +
+      " · Current stock: " + (product.stock ?? 0) +
       (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "");
+    found.textContent = existingEntry ? "Editing draft line: " + label : label;
     found.style.display = "block";
-    if (newDetails) newDetails.open = false;
+    if (newCard) newCard.hidden = true;
     if (unitsPerPack) {
       unitsPerPack.value = product.units_per_pack || "";
-      unitsPerPack.readOnly = !canEditProducts;
+      unitsPerPack.readOnly = !canEditProducts && Boolean(product.units_per_pack);
     }
-    if (mode && mode.value === "packs" && !product.units_per_pack && !canEditProducts) {
-      mode.value = "units";
+    IE.configurePackCounter(form, product, existingEntry);
+    hideMenu();
+    const modeField = form.querySelector("[name=count_entry_mode]");
+    const packCount = document.getElementById("receipt-pack-count");
+    const looseUnits = document.getElementById("receipt-loose-units");
+    if (modeField && modeField.value === "packs" && packCount) {
+      packCount.focus();
+      packCount.select?.();
+    } else if (looseUnits) {
+      looseUnits.focus();
+      looseUnits.select?.();
     }
-    updatePackEntry();
-    hide();
-    if (product.units_per_pack && mode && mode.value === "packs" && packCount) packCount.focus();
-    else if (qty) qty.focus();
   };
-  const updatePackEntry = () => {
-    const usingPacks = mode && mode.value === "packs";
-    if (unitEntry) unitEntry.style.display = usingPacks ? "none" : "block";
-    if (packEntry) packEntry.style.display = usingPacks ? "block" : "none";
-    if (!usingPacks) return;
-    const units = parseInt(unitsPerPack?.value || "0", 10);
-    const packs = parseInt(packCount?.value || "0", 10);
-    const loose = parseInt(looseUnits?.value || "0", 10);
-    if (!units || units < 2) {
-      packTotal.textContent = "Set units per pack to calculate total.";
+
+  const lookupCode = async (rawQuery) => {
+    const q = (rawQuery || "").trim();
+    if (!q) return;
+    hideMenu();
+    try {
+      const response = await fetch(searchUrl + "?q=" + encodeURIComponent(q), {
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const results = payload.results || [];
+      const exact =
+        results.find((p) => p.barcode === q) || (results.length === 1 ? results[0] : null);
+      if (exact) {
+        lastScannedCode = exact.barcode;
+        lastScannedAt = Date.now();
+        setAddMode();
+        selectProduct(exact);
+      } else {
+        lastScannedCode = q;
+        lastScannedAt = Date.now();
+        found.textContent = "New barcode: " + q + " — fill New product details below.";
+        found.style.display = "block";
+        showNewProductCard(q);
+      }
+    } catch (_) {}
+  };
+
+  IE.bindCameraScanner({
+    video: document.getElementById("camera"),
+    cameraWrap: document.getElementById("camera-wrap"),
+    startButton: document.getElementById("start-camera"),
+    stopButton: document.getElementById("stop-camera"),
+    photoInput: document.getElementById("photo-input"),
+    getCurrentCode: () => selectedBarcode.value,
+    onCode: async (code) => {
+      await lookupCode(code);
+    },
+  });
+
+  form.querySelectorAll("[data-suggest-field]").forEach((fieldInput) => {
+    IE.bindSuggestions(fieldInput, { url: searchUrl });
+  });
+
+  if (newBarcodeInput) {
+    newBarcodeInput.addEventListener("input", () => {
+      selectedBarcode.value = newBarcodeInput.value.trim();
+    });
+  }
+  if (openNewBtn) {
+    openNewBtn.addEventListener("click", () => showNewProductCard(input.value.trim()));
+  }
+  if (closeNewBtn) {
+    closeNewBtn.addEventListener("click", () => {
+      newCard.hidden = true;
+    });
+  }
+  if (lookupBtn) {
+    lookupBtn.addEventListener("click", () => lookupCode(input.value));
+  }
+  if (cancelEditBtn) {
+    cancelEditBtn.addEventListener("click", resetFormState);
+  }
+
+  document.addEventListener("click", (event) => {
+    const editBtn = event.target.closest(".receipt-edit-line");
+    if (editBtn) {
+      const ds = editBtn.dataset;
+      lineAction.value = "set";
+      submitBtn.textContent = "Update Receipt Line";
+      cancelEditBtn.hidden = false;
+      if (noteInput) noteInput.value = ds.note || "";
+      const productData = {
+        barcode: ds.barcode,
+        name: ds.name,
+        variant: ds.variant || "",
+        stock: Number(ds.stock || 0),
+        units_per_pack: ds.unitsPerPack ? Number(ds.unitsPerPack) : null,
+      };
+      const existingEntry = {
+        quantity: Number(ds.qty || 0),
+        count_entry_mode: ds.mode || "units",
+        pack_count_entered: ds.packs !== "" ? Number(ds.packs) : null,
+        loose_units_entered: ds.loose !== "" ? Number(ds.loose) : null,
+        units_per_pack_snapshot: ds.unitsPerPack ? Number(ds.unitsPerPack) : null,
+      };
+      selectProduct(productData, existingEntry);
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    if (loose >= units) {
-      packTotal.textContent = "Loose units must be fewer than " + units + ".";
-      return;
-    }
-    packTotal.textContent = packs + " pack" + (packs === 1 ? "" : "s") + " × " + units + " + " + loose + " loose = " + ((packs * units) + loose) + " units";
-  };
-  [mode, unitsPerPack, packCount, looseUnits].forEach((el) => {
-    if (el) {
-      el.addEventListener("input", updatePackEntry);
-      el.addEventListener("change", updatePackEntry);
-    }
+    if (!menu.contains(event.target) && event.target !== input) hideMenu();
   });
 
   input.addEventListener("input", () => {
@@ -243,12 +467,11 @@
     const mySeq = ++reqSeq;
     const q = input.value.trim();
     if (q.length < 2) {
-      menu.style.display = "none";
+      menu.hidden = true;
       menu.replaceChildren();
-      if (!q && !selectedBarcode.value) {
+      if (!q && !selectedBarcode.value && lineAction.value === "add") {
         found.style.display = "none";
-        selectedExistingProduct = false;
-        if (unitsPerPack) { unitsPerPack.readOnly = false; }
+        if (unitsPerPack) unitsPerPack.readOnly = false;
       }
       return;
     }
@@ -256,28 +479,39 @@
       if (controller) controller.abort();
       controller = new AbortController();
       try {
-        const response = await fetch("{% url 'api_product_search' %}?q=" + encodeURIComponent(q), {signal: controller.signal});
+        const response = await fetch(searchUrl + "?q=" + encodeURIComponent(q), {
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+          signal: controller.signal,
+        });
         if (mySeq !== reqSeq || input.value.trim().length < 2) return;
-        if (!response.ok) return hide();
+        if (!response.ok) return hideMenu();
         const payload = await response.json();
         if (mySeq !== reqSeq || input.value.trim().length < 2) return;
         menu.replaceChildren();
-        (payload.results || []).forEach((product) => {
+        (payload.results || []).slice(0, 8).forEach((product) => {
           const button = document.createElement("button");
           button.type = "button";
-          button.className = "button";
-          button.style.cssText = "display:block;width:100%;text-align:left;margin:2px 0;";
-          button.textContent = product.name + (product.variant ? " (" + product.variant + ")" : "") + " · " + product.barcode;
+          button.className = "suggest-option";
+          const strong = document.createElement("strong");
+          strong.textContent = product.name + (product.variant ? " — " + product.variant : "");
+          button.appendChild(strong);
+          const small = document.createElement("small");
+          small.textContent = [product.barcode_display || product.barcode, product.category]
+            .filter(Boolean)
+            .join(" · ");
+          button.appendChild(small);
+          button.addEventListener("mousedown", (e) => e.preventDefault());
           button.addEventListener("click", () => {
             lastScannedCode = product.barcode;
             lastScannedAt = Date.now();
+            setAddMode();
             selectProduct(product);
           });
           menu.appendChild(button);
         });
-        menu.style.display = menu.childElementCount ? "block" : "none";
+        menu.hidden = menu.childElementCount === 0;
       } catch (error) {
-        if (error.name !== "AbortError") hide();
+        if (error.name !== "AbortError") hideMenu();
       }
     }, 150);
   });
@@ -288,67 +522,39 @@
     const q = input.value.trim();
     if (!q) return;
     const now = Date.now();
-    if (q === lastScannedCode && (now - lastScannedAt) < 1200) {
+    if (q === lastScannedCode && now - lastScannedAt < 1200) {
       input.value = "";
-      hide();
+      hideMenu();
       return;
     }
-    hide();
-    try {
-      const response = await fetch("{% url 'api_product_search' %}?q=" + encodeURIComponent(q));
-      if (!response.ok) return;
-      const payload = await response.json();
-      const results = payload.results || [];
-      const exact = results.find((p) => p.barcode === q) || (results.length === 1 ? results[0] : null);
-      if (exact) {
-        lastScannedCode = exact.barcode;
-        lastScannedAt = Date.now();
-        selectProduct(exact);
-      } else {
-        lastScannedCode = q;
-        lastScannedAt = Date.now();
-        selectedBarcode.value = q;
-        selectedExistingProduct = false;
-        input.value = "";
-        found.textContent = "New barcode: " + q + " — fill New product details below.";
-        found.style.display = "block";
-        if (unitsPerPack) { unitsPerPack.value = ""; unitsPerPack.readOnly = false; }
-        if (newDetails) {
-          newDetails.open = true;
-          const nameInput = newDetails.querySelector('[name="name"]');
-          if (nameInput) nameInput.focus();
-        }
-      }
-    } catch (_) {}
+    await lookupCode(q);
   });
 
-  document.addEventListener("click", (event) => {
-    if (!menu.contains(event.target) && event.target !== input) hide();
-  });
   form.addEventListener("submit", (event) => {
-    if (!selectedBarcode.value.trim() && input.value.trim()) {
-      selectedBarcode.value = input.value.trim();
-    }
+    const creatingNew = newCard && !newCard.hidden;
     if (!selectedBarcode.value.trim()) {
+      if (newBarcodeInput && newBarcodeInput.value.trim()) {
+        selectedBarcode.value = newBarcodeInput.value.trim();
+      } else if (input.value.trim()) {
+        selectedBarcode.value = input.value.trim();
+      }
+    }
+    if (!creatingNew && !selectedBarcode.value.trim()) {
       event.preventDefault();
-      alert("Scan a barcode or select a product first.");
+      alert("Scan a barcode, select a product, or click + Add a new product first.");
       input.focus();
       return;
     }
-    if (mode && mode.value === "packs") {
-      const units = parseInt(unitsPerPack?.value || "0", 10);
-      const packs = parseInt(packCount?.value || "0", 10);
-      const loose = parseInt(looseUnits?.value || "0", 10);
-      if (!units || units < 2 || packs < 0 || loose < 0 || loose >= units || ((packs * units) + loose) < 1) {
-        event.preventDefault();
-        alert("Check units per pack, full packs and loose units before adding this receipt line.");
-      }
-    } else if (!parseInt(qty?.value || "0", 10)) {
+    if (creatingNew && newNameInput && !newNameInput.value.trim()) {
       event.preventDefault();
-      alert("Enter the total units received.");
+      alert("Enter the new product name.");
+      newNameInput.focus();
+      return;
+    }
+    if (!IE.validatePackCounter(form)) {
+      event.preventDefault();
     }
   });
-  updatePackEntry();
 })();
 </script>
 {% endif %}

@@ -5,7 +5,7 @@ from uuid import uuid4
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -62,8 +62,11 @@ def _parse_receipt_quantity(post_data, units_per_pack):
         return None, None, "Choose either Total units or Packs + loose units."
 
     if mode == "units":
+        raw_quantity = str(post_data.get("quantity", "") or "").strip()
+        if not raw_quantity:
+            raw_quantity = str(post_data.get("loose_units", "") or "").strip()
         try:
-            quantity = int(str(post_data.get("quantity", "") or "").strip())
+            quantity = int(raw_quantity)
         except (TypeError, ValueError):
             quantity = 0
         if quantity < 1:
@@ -121,15 +124,30 @@ def _get_or_create_supplier(name, phone="", notes=""):
 
 @receipt_access_required
 def receipt_list(request):
+    query = request.GET.get("q", "").strip()
     receipts = StockReceipt.objects.select_related(
         "created_by", "submitted_by", "applied_by", "supplier_record"
     ).prefetch_related("lines")
-    suppliers = list(
-        Supplier.objects.filter(is_active=True).annotate(
-            receipt_count=Count("receipts", distinct=True),
-            last_receipt_at=Max("receipts__created_at"),
-        )
+    suppliers_qs = Supplier.objects.filter(is_active=True).annotate(
+        receipt_count=Count("receipts", distinct=True),
+        last_receipt_at=Max("receipts__created_at"),
     )
+    if query:
+        suppliers_qs = suppliers_qs.filter(
+            Q(name__icontains=query)
+            | Q(phone__icontains=query)
+            | Q(notes__icontains=query)
+        )
+        receipts = receipts.filter(
+            Q(reference__icontains=query)
+            | Q(supplier__icontains=query)
+            | Q(supplier_record__name__icontains=query)
+            | Q(supplier_record__phone__icontains=query)
+            | Q(supplier_record__notes__icontains=query)
+            | Q(invoice_reference__icontains=query)
+            | Q(notes__icontains=query)
+        )
+    suppliers = list(suppliers_qs)
     drafts_by_supplier = {}
     for draft in StockReceipt.objects.filter(
         status=StockReceipt.STATUS_DRAFT, supplier_record__isnull=False
@@ -140,6 +158,7 @@ def receipt_list(request):
     return render(request, "inventory/receipt_list.html", {
         "receipts": receipts,
         "suppliers": suppliers,
+        "query": query,
         "can_receive_stock": has_access(request.user, "receive_stock"),
         "can_manage_suppliers": has_access(request.user, "receive_stock") or has_access(request.user, "manage_suppliers"),
     })
@@ -189,9 +208,15 @@ def supplier_detail(request, supplier_id):
     receipts = supplier.receipts.select_related(
         "created_by", "submitted_by", "applied_by"
     ).prefetch_related("lines")
+    open_draft = (
+        supplier.receipts.filter(status=StockReceipt.STATUS_DRAFT)
+        .order_by("-created_at")
+        .first()
+    )
     return render(request, "inventory/supplier_detail.html", {
         "supplier": supplier,
         "receipts": receipts,
+        "open_draft": open_draft,
         "can_receive_stock": can_receive_stock,
         "can_manage_suppliers": can_manage_suppliers,
     })
@@ -388,6 +413,10 @@ def receipt_add_line(request, receipt_id):
         messages.error(request, quantity_error)
         return redirect("stock_receipt_detail", receipt_id=receipt.pk)
 
+    line_action = (request.POST.get("line_action") or "add").strip().lower()
+    if line_action not in {"add", "set"}:
+        line_action = "add"
+
     line, created = StockReceiptLine.objects.get_or_create(
         receipt=receipt,
         product=product,
@@ -399,26 +428,34 @@ def receipt_add_line(request, receipt_id):
         },
     )
     if not created:
-        line.quantity_received += quantity
-        if (
-            line.count_entry_mode == "packs"
-            and pack_entry["count_entry_mode"] == "packs"
-            and line.units_per_pack_snapshot == pack_entry["units_per_pack_snapshot"]
-        ):
-            units = line.units_per_pack_snapshot
-            pack_total = (line.pack_count_entered or 0) + (pack_entry["pack_count_entered"] or 0)
-            loose_total = (line.loose_units_entered or 0) + (pack_entry["loose_units_entered"] or 0)
-            extra_packs, loose_total = divmod(loose_total, units)
-            line.pack_count_entered = pack_total + extra_packs
-            line.loose_units_entered = loose_total
+        if line_action == "set":
+            line.quantity_received = quantity
+            line.count_entry_mode = pack_entry["count_entry_mode"]
+            line.pack_count_entered = pack_entry["pack_count_entered"]
+            line.loose_units_entered = pack_entry["loose_units_entered"]
+            line.units_per_pack_snapshot = pack_entry["units_per_pack_snapshot"]
+            line.note = request.POST.get("note", "").strip()[:240]
         else:
-            line.count_entry_mode = "units"
-            line.pack_count_entered = None
-            line.loose_units_entered = None
-            line.units_per_pack_snapshot = None
-        note = request.POST.get("note", "").strip()
-        if note:
-            line.note = note[:240]
+            line.quantity_received += quantity
+            if (
+                line.count_entry_mode == "packs"
+                and pack_entry["count_entry_mode"] == "packs"
+                and line.units_per_pack_snapshot == pack_entry["units_per_pack_snapshot"]
+            ):
+                units = line.units_per_pack_snapshot
+                pack_total = (line.pack_count_entered or 0) + (pack_entry["pack_count_entered"] or 0)
+                loose_total = (line.loose_units_entered or 0) + (pack_entry["loose_units_entered"] or 0)
+                extra_packs, loose_total = divmod(loose_total, units)
+                line.pack_count_entered = pack_total + extra_packs
+                line.loose_units_entered = loose_total
+            else:
+                line.count_entry_mode = "units"
+                line.pack_count_entered = None
+                line.loose_units_entered = None
+                line.units_per_pack_snapshot = None
+            note = request.POST.get("note", "").strip()
+            if note:
+                line.note = note[:240]
         line.status = StockReceiptLine.STATUS_PENDING
         line.approved_quantity = None
         line.approved_by = None
