@@ -2,142 +2,241 @@
 {% block title %}{{ title }}{% endblock %}
 {% block extra_head %}
 <style>
-.access-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px}
-.access-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:22px}
-.access-card h2{font-size:15px;font-weight:600}
-.identity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.permission-section{border:1px solid var(--line);border-radius:var(--radius-md);margin-top:14px;overflow:hidden}
-.permission-section header{align-items:center;background:#f9f8f4;display:flex;justify-content:space-between;padding:13px 16px}
-.permission-section header strong{font-size:13.5px;font-weight:600}
-.permission-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.permission-item{align-items:flex-start;border-top:1px solid var(--line);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:13px 16px}
-.permission-item input{margin-top:3px;min-height:auto;width:auto}
-.permission-item.sensitive{background:var(--amber-tint)}
-.permission-label{cursor:pointer}
-.permission-label strong{display:block;font-size:13.5px;font-weight:600}
-.permission-label small{margin-top:2px;font-size:12px}
-.access-summary{position:sticky;top:20px}
-.summary-count{font-family:var(--font-display);font-size:36px;font-weight:700}
-.preset-help{background:var(--accent-tint);border-radius:var(--radius-sm);padding:12px;font-size:12.5px;color:var(--muted)}
-.section-tools{display:flex;gap:8px}
-.section-tools button{font-size:12px;padding:6px 10px;min-height:auto}
-.permission-info{align-items:center;background:var(--accent-tint);border:1px solid #cad8d3;border-radius:50%;color:var(--accent-dark);cursor:pointer;display:inline-flex;font-size:11px;font-weight:800;height:22px;justify-content:center;line-height:1;padding:0;width:22px}
-.permission-info:hover,.permission-info:focus-visible,.permission-info[aria-expanded="true"]{background:var(--accent-dark);color:#fff;outline:none}
-.permission-popover{background:#fff;border:1px solid #cfdad6;border-radius:var(--radius-md);box-shadow:var(--shadow-lg);color:#24332f;font-size:13px;line-height:1.45;max-width:280px;padding:12px 14px;position:fixed;width:max-content;z-index:1000}
-.permission-popover[hidden]{display:none}
-.permission-popover strong{color:#102b26;display:block;margin-bottom:3px}
-.tooltip-help{color:var(--muted);font-size:13px;margin:0 0 8px}
-@media(max-width:900px){.access-layout{grid-template-columns:1fr}.access-summary{position:static}}
-@media(max-width:680px){.identity-grid,.permission-list{grid-template-columns:1fr}.permission-popover{left:16px!important;max-width:none;right:16px;width:auto}}
+  .access-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; align-items: start; }
+  .access-col { display: grid; gap: 14px; min-width: 0; }
+  .access-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); padding: 18px 20px; min-width: 0; }
+  .access-card h2 { font-size: 15.5px; font-weight: 700; margin: 0 0 10px; }
+  .identity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .identity-grid label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; min-width: 0; }
+  .identity-grid input:not([type="checkbox"]) { width: 100%; max-width: 100%; box-sizing: border-box; }
+  .identity-grid small { font-weight: 400; font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+  .permission-section { border: 1px solid var(--line); border-radius: var(--radius-md); margin-top: 10px; overflow: hidden; background: #fff; }
+  .permission-section > summary {
+    align-items: center;
+    background: #f9f8f4;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .permission-section > summary::-webkit-details-marker { display: none; }
+  .permission-section > summary strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .perm-sec-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .perm-sec-chevron { font-size: 11px; color: var(--muted); transition: transform .15s ease; }
+  .permission-section[open] .perm-sec-chevron { transform: rotate(90deg); }
+  .perm-sec-count { font-size: 11.5px; font-weight: 600; color: var(--muted); background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  .permission-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .permission-item { align-items: flex-start; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }
+  .permission-item input { margin-top: 2px; min-height: auto; width: auto; }
+  .permission-item.sensitive { background: var(--amber-tint); }
+  .permission-label { cursor: pointer; min-width: 0; }
+  .permission-label strong { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .permission-label small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .access-summary { position: sticky; top: 18px; }
+  .summary-count { font-family: var(--font-display); font-size: 32px; font-weight: 700; line-height: 1.1; margin-top: 2px; }
+  .preset-help { background: var(--accent-tint); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .section-tools { display: flex; gap: 6px; flex-shrink: 0; }
+  .section-tools button { font-size: 11.5px; padding: 4px 8px; min-height: 26px; }
+  .permission-info { align-items: center; background: var(--accent-tint); border: 1px solid #cad8d3; border-radius: 50%; color: var(--accent-dark); cursor: pointer; display: inline-flex; font-size: 11px; font-weight: 800; height: 22px; justify-content: center; line-height: 1; padding: 0; width: 22px; flex-shrink: 0; }
+  .permission-info:hover, .permission-info:focus-visible, .permission-info[aria-expanded="true"] { background: var(--accent-dark); color: #fff; outline: none; }
+  .permission-popover { background: #fff; border: 1px solid #cfdad6; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: #24332f; font-size: 13px; line-height: 1.45; max-width: 280px; padding: 12px 14px; position: fixed; width: max-content; z-index: 1000; }
+  .permission-popover[hidden] { display: none; }
+  .permission-popover strong { color: #102b26; display: block; margin-bottom: 3px; }
+  .tooltip-help { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
+  @media (max-width: 960px) {
+    .access-layout { grid-template-columns: 1fr; }
+    .access-summary { position: static; }
+  }
+  @media (max-width: 680px) {
+    .access-card { padding: 14px; }
+    .identity-grid, .permission-list { grid-template-columns: 1fr; }
+    .permission-popover { left: 12px !important; max-width: none; right: 12px; width: auto; }
+    .permission-section > summary { padding: 9px 10px; }
+  }
 </style>
 {% endblock %}
 {% block content %}
-<section class="heading"><div><h1>{{ title }}</h1><p style="color:var(--muted)">Choose a preset, then fine-tune exactly what this staff member can do.</p></div><a class="button" href="{% url 'settings_staff_list' %}">Back to staff</a></section>
-<form method="post" id="staff-access-form">{% csrf_token %}{{ form.non_field_errors }}
-<div class="access-layout">
-  <div>
-    <section class="access-card">
-      <h2>Staff identity</h2>
-      <div class="identity-grid">
-        <label>Username{{ form.username }}{{ form.username.errors }}</label>
-        <label>Email{{ form.email }}{{ form.email.errors }}</label>
-        <label>First name{{ form.first_name }}{{ form.first_name.errors }}</label>
-        <label>Last name{{ form.last_name }}{{ form.last_name.errors }}</label>
-        <label>Password{{ form.password }}<small>{{ form.password.help_text }}</small>{{ form.password.errors }}</label>
-        <label>Account status<span style="display:flex;align-items:center;gap:8px;font-weight:normal">{{ form.is_active }} Active account</span>{{ form.is_active.errors }}</label>
-        <label>Approval PIN {% if form.instance.pk and form.instance.profile.has_approval_pin %}<span class="badge badge-ok" style="font-size:11px;margin-left:6px;">PIN set</span>{% endif %}{{ form.approval_pin }}<small>{{ form.approval_pin.help_text }}</small>{{ form.approval_pin.errors }}</label>
-        {% if form.instance.pk and form.instance.profile.has_approval_pin %}
-        <label>Clear PIN<span style="display:flex;align-items:center;gap:8px;font-weight:normal">{{ form.clear_approval_pin }} Remove saved approval PIN</span></label>
-        {% endif %}
-      </div>
-    </section>
+<form method="post" id="staff-access-form">
+  {% csrf_token %}
+  <section class="heading" style="margin-bottom:14px;">
+    <div>
+      <a href="{% url 'settings_staff_list' %}" style="font-size:12.5px;">← Staff Access</a>
+      <h1 style="margin:4px 0 0;">{{ title }}</h1>
+      <p style="color:var(--muted);margin:2px 0 0;font-size:12.5px;">Pick a preset, then expand only the sections you want to fine-tune.</p>
+    </div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <span class="badge" id="permission-count-pill">0 selected</span>
+      <a class="button" href="{% url 'settings_staff_list' %}">Cancel</a>
+      <button type="submit" class="button primary">Save staff access</button>
+    </div>
+  </section>
 
-    <section class="access-card" style="margin-top:18px">
-      <h2>Access preset</h2>
-      {% if not form.can_assign_permissions %}<div class="preset-help" style="background:#fff8ed;margin-bottom:12px"><strong>Access is locked.</strong> Your account can manage staff details but is not allowed to assign permissions. New accounts start with no access until the owner or a permitted manager sets it.</div>{% endif %}
-      <label>{{ form.preset.label }}{{ form.preset }}<small>{{ form.preset.help_text }}</small>{{ form.preset.errors }}</label>
-      <div class="preset-help">The preset is only a starting point. Every checkbox below remains editable before saving.</div>
-    </section>
+  {% if form.non_field_errors %}
+    <div class="panel" style="border-color:var(--danger);margin-bottom:12px;">{{ form.non_field_errors }}</div>
+  {% endif %}
 
-    <section class="access-card" style="margin-top:18px">
-      <h2>Individual permissions</h2>
-      <p class="tooltip-help">Tap or hover briefly over an <strong>i</strong> icon for a short explanation.</p>
-      {{ form.permissions.errors }}
-      {% for section, entries in permission_sections %}
-      <div class="permission-section" data-section>
-        <header><strong>{{ section }}</strong><div class="section-tools"><button type="button" data-check-all>Select all</button><button type="button" data-clear-all>Clear</button></div></header>
-        <div class="permission-list">
-          {% for entry in entries %}
-          <div class="permission-item {% if entry.sensitive %}sensitive{% endif %}">
-            <input id="permission-{{ entry.permission.pk }}" type="checkbox" name="permissions" value="{{ entry.permission.pk }}" data-code="{{ entry.codename }}" {% if entry.permission.pk|stringformat:'s' in form.permissions.value %}checked{% endif %}{% if not form.can_assign_permissions %} disabled{% endif %}>
-            <label class="permission-label" for="permission-{{ entry.permission.pk }}"><strong>{{ entry.label }}{% if entry.sensitive %} ⚠{% endif %}</strong><small>{{ entry.codename }}</small></label>
-            <button type="button" class="permission-info" aria-label="Explain {{ entry.label }}" aria-expanded="false" data-title="{{ entry.label }}" data-description="{{ entry.description }}">i</button>
-          </div>
-          {% endfor %}
+  <div class="access-layout">
+    <div class="access-col">
+      <section class="access-card">
+        <h2>Staff identity &amp; approval PIN</h2>
+        <div class="identity-grid">
+          <label>Username{{ form.username }}{{ form.username.errors }}</label>
+          <label>Email{{ form.email }}{{ form.email.errors }}</label>
+          <label>First name{{ form.first_name }}{{ form.first_name.errors }}</label>
+          <label>Last name{{ form.last_name }}{{ form.last_name.errors }}</label>
+          <label>Password{{ form.password }}<small>{{ form.password.help_text }}</small>{{ form.password.errors }}</label>
+          <label>Approval PIN {% if form.instance.pk and form.instance.profile.has_approval_pin %}<span class="badge badge-ok" style="font-size:10.5px;">PIN set</span>{% endif %}{{ form.approval_pin }}<small>{{ form.approval_pin.help_text }}</small>{{ form.approval_pin.errors }}</label>
+          <label style="grid-column:auto;"><span style="display:flex;align-items:center;gap:8px;font-weight:500;">{{ form.is_active }} Active account</span>{{ form.is_active.errors }}</label>
+          {% if form.instance.pk and form.instance.profile.has_approval_pin %}
+          <label><span style="display:flex;align-items:center;gap:8px;font-weight:500;">{{ form.clear_approval_pin }} Remove saved approval PIN</span></label>
+          {% endif %}
         </div>
-      </div>
-      {% endfor %}
-    </section>
-  </div>
+      </section>
 
-  <aside class="access-card access-summary">
-    <span style="color:var(--muted);font-weight:700">Selected access</span>
-    <div class="summary-count" id="permission-count">0</div>
-    <p id="permission-summary">No permissions selected.</p>
-    <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-    <p><strong>Security note</strong></p><p style="color:var(--muted)">Orange permissions can affect money, stock balances, staff access, or audit records.</p>
-    <button class="button primary wide">Save staff access</button>
-  </aside>
-</div>
+      <section class="access-card">
+        <h2>Access preset</h2>
+        {% if not form.can_assign_permissions %}<div class="preset-help" style="background:#fff8ed;margin-top:0;margin-bottom:10px;"><strong>Access is locked.</strong> Your account can manage staff details but cannot assign permissions.</div>{% endif %}
+        <label style="display:grid;gap:4px;font-size:13px;font-weight:600;">{{ form.preset.label }}{{ form.preset }}<small style="font-weight:400;color:var(--muted);">{{ form.preset.help_text }}</small>{{ form.preset.errors }}</label>
+        <div class="preset-help">The preset is a starting point. Every checkbox below remains editable before saving.</div>
+      </section>
+
+      <section class="access-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <h2 style="margin:0;">Individual permissions</h2>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="button" id="btn-expand-all-perms" style="min-height:28px;padding:3px 10px;font-size:12px;">Expand all</button>
+            <button type="button" class="button" id="btn-collapse-all-perms" style="min-height:28px;padding:3px 10px;font-size:12px;">Collapse all</button>
+          </div>
+        </div>
+        <p class="tooltip-help">Tap or hover an <strong>i</strong> icon for a short explanation.</p>
+        {{ form.permissions.errors }}
+        {% for section, entries in permission_sections %}
+        <details class="permission-section" data-section {% if forloop.first %}open{% endif %}>
+          <summary>
+            <span class="perm-sec-left">
+              <span class="perm-sec-chevron" aria-hidden="true">▸</span>
+              <strong>{{ section }}</strong>
+              <span class="perm-sec-count" data-section-count>0/{{ entries|length }}</span>
+            </span>
+            <span class="section-tools">
+              <button type="button" data-check-all>All</button>
+              <button type="button" data-clear-all>Clear</button>
+            </span>
+          </summary>
+          <div class="permission-list">
+            {% for entry in entries %}
+            <div class="permission-item {% if entry.sensitive %}sensitive{% endif %}">
+              <input id="permission-{{ entry.permission.pk }}" type="checkbox" name="permissions" value="{{ entry.permission.pk }}" data-code="{{ entry.codename }}" {% if entry.permission.pk|stringformat:'s' in form.permissions.value %}checked{% endif %}{% if not form.can_assign_permissions %} disabled{% endif %}>
+              <label class="permission-label" for="permission-{{ entry.permission.pk }}"><strong>{{ entry.label }}{% if entry.sensitive %} ⚠{% endif %}</strong><small>{{ entry.codename }}</small></label>
+              <button type="button" class="permission-info" aria-label="Explain {{ entry.label }}" aria-expanded="false" data-title="{{ entry.label }}" data-description="{{ entry.description }}">i</button>
+            </div>
+            {% endfor %}
+          </div>
+        </details>
+        {% endfor %}
+      </section>
+    </div>
+
+    <aside class="access-card access-summary">
+      <span style="color:var(--muted);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;">Selected access</span>
+      <div class="summary-count" id="permission-count">0</div>
+      <p id="permission-summary" style="font-size:13px;margin:4px 0 0;">No permissions selected.</p>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0;">
+      <p style="font-size:12.5px;margin:0 0 4px;"><strong>Security note</strong></p>
+      <p style="color:var(--muted);font-size:12px;margin:0 0 14px;line-height:1.4;">Amber permissions affect money, stock balances, staff access, or audit records.</p>
+      <button type="submit" class="button primary wide">Save staff access</button>
+    </aside>
+  </div>
 </form>
 <div class="permission-popover" id="permission-popover" role="tooltip" hidden><strong id="popover-title"></strong><span id="popover-description"></span></div>
 {{ preset_permissions|json_script:"preset-permissions" }}
 <script>
 (() => {
- const presets=JSON.parse(document.getElementById('preset-permissions').textContent||'{}');
- const boxes=[...document.querySelectorAll('input[name=permissions]')],count=document.getElementById('permission-count'),summary=document.getElementById('permission-summary'),preset=document.getElementById('id_preset');
- function refresh(){const selected=boxes.filter(b=>b.checked);count.textContent=selected.length;summary.textContent=selected.length?`${selected.length} capabilities will be available to this account.`:'No permissions selected.';}
- preset?.addEventListener('change',()=>{const codes=presets[preset.value];if(!codes||preset.value==='custom')return;boxes.forEach(box=>box.checked=codes.includes(box.dataset.code));refresh();});
- document.querySelectorAll('[data-section]').forEach(section=>{section.querySelector('[data-check-all]').onclick=()=>{section.querySelectorAll('input[name=permissions]').forEach(b=>b.checked=true);refresh();};section.querySelector('[data-clear-all]').onclick=()=>{section.querySelectorAll('input[name=permissions]').forEach(b=>b.checked=false);refresh();};});
- boxes.forEach(box=>box.addEventListener('change',refresh));
+ const presets = JSON.parse(document.getElementById('preset-permissions').textContent || '{}');
+ const boxes = [...document.querySelectorAll('input[name=permissions]')];
+ const count = document.getElementById('permission-count');
+ const countPill = document.getElementById('permission-count-pill');
+ const summary = document.getElementById('permission-summary');
+ const preset = document.getElementById('id_preset');
+ const sections = [...document.querySelectorAll('[data-section]')];
 
- const buttons=[...document.querySelectorAll('.permission-info')],popover=document.getElementById('permission-popover'),popoverTitle=document.getElementById('popover-title'),popoverDescription=document.getElementById('popover-description');
- let active=null,pinned=false,hoverTimer=null;
- function positionPopover(button){
-   const r=button.getBoundingClientRect(),gap=8,margin=10;
-   popover.style.left='0px';popover.style.top='0px';popover.hidden=false;
-   const p=popover.getBoundingClientRect();
-   let left=r.right-p.width;
-   left=Math.max(margin,Math.min(left,window.innerWidth-p.width-margin));
-   let top=r.bottom+gap;
-   if(top+p.height>window.innerHeight-margin)top=r.top-p.height-gap;
-   popover.style.left=`${left}px`;popover.style.top=`${Math.max(margin,top)}px`;
+ function refresh() {
+   const selected = boxes.filter(b => b.checked);
+   count.textContent = selected.length;
+   if (countPill) countPill.textContent = `${selected.length} selected`;
+   summary.textContent = selected.length ? `${selected.length} capabilities enabled.` : 'No permissions selected.';
+   sections.forEach(sec => {
+     const secBoxes = [...sec.querySelectorAll('input[name=permissions]')];
+     const secOn = secBoxes.filter(b => b.checked).length;
+     const badge = sec.querySelector('[data-section-count]');
+     if (badge) badge.textContent = `${secOn}/${secBoxes.length}`;
+   });
  }
- function openPopover(button,lock=false){
+
+ preset?.addEventListener('change', () => {
+   const codes = presets[preset.value];
+   if (!codes || preset.value === 'custom') return;
+   boxes.forEach(box => box.checked = codes.includes(box.dataset.code));
+   refresh();
+ });
+
+ sections.forEach(section => {
+   section.querySelector('[data-check-all]').onclick = (e) => {
+     e.preventDefault(); e.stopPropagation();
+     section.querySelectorAll('input[name=permissions]').forEach(b => b.checked = true);
+     refresh();
+   };
+   section.querySelector('[data-clear-all]').onclick = (e) => {
+     e.preventDefault(); e.stopPropagation();
+     section.querySelectorAll('input[name=permissions]').forEach(b => b.checked = false);
+     refresh();
+   };
+ });
+
+ document.getElementById('btn-expand-all-perms')?.addEventListener('click', () => sections.forEach(s => s.open = true));
+ document.getElementById('btn-collapse-all-perms')?.addEventListener('click', () => sections.forEach(s => s.open = false));
+ boxes.forEach(box => box.addEventListener('change', refresh));
+
+ const buttons = [...document.querySelectorAll('.permission-info')], popover = document.getElementById('permission-popover'), popoverTitle = document.getElementById('popover-title'), popoverDescription = document.getElementById('popover-description');
+ let active = null, pinned = false, hoverTimer = null;
+ function positionPopover(button) {
+   const r = button.getBoundingClientRect(), gap = 8, margin = 10;
+   popover.style.left = '0px'; popover.style.top = '0px'; popover.hidden = false;
+   const p = popover.getBoundingClientRect();
+   let left = r.right - p.width;
+   left = Math.max(margin, Math.min(left, window.innerWidth - p.width - margin));
+   let top = r.bottom + gap;
+   if (top + p.height > window.innerHeight - margin) top = r.top - p.height - gap;
+   popover.style.left = `${left}px`; popover.style.top = `${Math.max(margin, top)}px`;
+ }
+ function openPopover(button, lock = false) {
    clearTimeout(hoverTimer);
-   buttons.forEach(b=>b.setAttribute('aria-expanded','false'));
-   active=button;pinned=lock;button.setAttribute('aria-expanded','true');
-   popoverTitle.textContent=button.dataset.title||'Permission details';
-   popoverDescription.textContent=button.dataset.description||'';
+   buttons.forEach(b => b.setAttribute('aria-expanded', 'false'));
+   active = button; pinned = lock; button.setAttribute('aria-expanded', 'true');
+   popoverTitle.textContent = button.dataset.title || 'Permission details';
+   popoverDescription.textContent = button.dataset.description || '';
    positionPopover(button);
  }
- function closePopover(force=false){
+ function closePopover(force = false) {
    clearTimeout(hoverTimer);
-   if(pinned&&!force)return;
-   if(active)active.setAttribute('aria-expanded','false');
-   active=null;pinned=false;popover.hidden=true;
+   if (pinned && !force) return;
+   if (active) active.setAttribute('aria-expanded', 'false');
+   active = null; pinned = false; popover.hidden = true;
  }
- buttons.forEach(button=>{
-   button.addEventListener('click',event=>{event.stopPropagation();if(active===button&&pinned){closePopover(true);}else{openPopover(button,true);}});
-   button.addEventListener('mouseenter',()=>{if(!window.matchMedia('(hover:hover)').matches||pinned)return;hoverTimer=setTimeout(()=>openPopover(button,false),350);});
-   button.addEventListener('mouseleave',()=>{clearTimeout(hoverTimer);if(!pinned)closePopover();});
-   button.addEventListener('focus',()=>openPopover(button,false));
-   button.addEventListener('blur',()=>{if(!pinned)closePopover();});
+ buttons.forEach(button => {
+   button.addEventListener('click', event => { event.stopPropagation(); if (active === button && pinned) { closePopover(true); } else { openPopover(button, true); } });
+   button.addEventListener('mouseenter', () => { if (!window.matchMedia('(hover:hover)').matches || pinned) return; hoverTimer = setTimeout(() => openPopover(button, false), 350); });
+   button.addEventListener('mouseleave', () => { clearTimeout(hoverTimer); if (!pinned) closePopover(); });
+   button.addEventListener('focus', () => openPopover(button, false));
+   button.addEventListener('blur', () => { if (!pinned) closePopover(); });
  });
- document.addEventListener('click',event=>{if(!event.target.closest('.permission-info')&&!event.target.closest('#permission-popover'))closePopover(true);});
- document.addEventListener('keydown',event=>{if(event.key==='Escape')closePopover(true);});
- window.addEventListener('scroll',()=>{if(active)positionPopover(active);},{passive:true});
- window.addEventListener('resize',()=>{if(active)positionPopover(active);});
+ document.addEventListener('click', event => { if (!event.target.closest('.permission-info') && !event.target.closest('#permission-popover')) closePopover(true); });
+ document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(true); });
+ window.addEventListener('scroll', () => { if (active) positionPopover(active); }, { passive: true });
+ window.addEventListener('resize', () => { if (active) positionPopover(active); });
  refresh();
 })();
 </script>

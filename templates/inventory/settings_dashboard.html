@@ -1,102 +1,294 @@
 {% extends "base.html" %}
-{% block title %}Settings Dashboard{% endblock %}
+{% block title %}Store Settings{% endblock %}
+{% block extra_head %}
+<style>
+  .settings-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .settings-col {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+  }
+  .settings-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    padding: 20px;
+    min-width: 0;
+  }
+  .settings-card h2 {
+    margin: 0 0 4px;
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+  .settings-card-sub {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .settings-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .settings-group {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 12px;
+    min-width: 0;
+    align-content: start;
+  }
+  .settings-group:last-child {
+    margin-bottom: 0;
+  }
+  .settings-group label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .settings-group input:not([type="checkbox"]):not([type="radio"]),
+  .settings-group select,
+  .settings-group textarea {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .settings-group .field-help {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .settings-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: #fcfdfc;
+    font-size: 13px;
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+  .settings-toggle:last-child {
+    margin-bottom: 0;
+  }
+  .settings-toggle input[type="checkbox"] {
+    width: auto;
+    min-height: auto;
+    margin: 2px 0 0;
+    flex-shrink: 0;
+    transform: scale(1.15);
+  }
+  .settings-toggle strong {
+    display: block;
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .settings-toggle small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .settings-mode-list {
+    margin: 8px 0 0;
+    padding: 10px 12px 10px 26px;
+    font-size: 12px;
+    color: var(--muted);
+    display: grid;
+    gap: 4px;
+    background: #f9faf8;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    line-height: 1.35;
+  }
+  .settings-backup-log {
+    max-height: 260px;
+    overflow-y: auto;
+    font-size: 12.5px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 10px;
+    background: #fafaf8;
+  }
+  .settings-side-sticky {
+    position: sticky;
+    top: 18px;
+  }
+  @media (max-width: 980px) {
+    .settings-grid {
+      grid-template-columns: 1fr;
+    }
+    .settings-side-sticky {
+      position: static;
+    }
+  }
+  @media (max-width: 640px) {
+    .settings-card {
+      padding: 14px;
+    }
+    .settings-row {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+  }
+</style>
+{% endblock %}
 {% block content %}
-<section class="heading">
-  <h1>Store Settings</h1>
-  <div class="actions">
-    {% if perms.inventory.manage_categories or user.is_superuser %}<a class="button" href="{% url 'settings_category_list' %}">Manage Categories</a>{% endif %}
-    {% if perms.inventory.view_staff or user.is_superuser %}<a class="button" href="{% url 'settings_staff_list' %}">Manage Staff</a>{% endif %}
-  </div>
-</section>
+<form method="post" enctype="multipart/form-data" id="store-settings-form">
+  {% csrf_token %}
 
-<div class="pos-layout">
-  <div>
-    <form class="form panel" method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      {{ form.non_field_errors }}
-      
-      <label>Store Name
-        {{ form.store_name }}
-        {{ form.store_name.errors }}
-      </label>
+  <section class="heading" style="margin-bottom:16px;">
+    <div>
+      <h1>Store Settings</h1>
+      <p style="margin:3px 0 0;font-size:13px;color:var(--muted);">Configure checkout, stock overrides, backups, and daily close alerts.</p>
+    </div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      {% if perms.inventory.manage_categories or user.is_superuser %}<a class="button" href="{% url 'settings_category_list' %}">Categories</a>{% endif %}
+      {% if perms.inventory.view_staff or user.is_superuser %}<a class="button" href="{% url 'settings_staff_list' %}">Staff</a>{% endif %}
+      <button type="submit" class="button primary">Save Settings</button>
+    </div>
+  </section>
 
-      <label>Store Logo (Optional)
-        {% if form.instance.store_logo %}
-          <div style="margin-bottom: 10px;">
-            <img src="{{ form.instance.store_logo.url }}" alt="Logo" style="max-height: 80px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; padding: 4px;">
+  {% if form.non_field_errors %}
+    <div class="panel" style="border-color:var(--danger);margin-bottom:14px;">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <div class="settings-grid">
+    <div class="settings-col">
+      <!-- Card 1: Store & Tax -->
+      <section class="settings-card">
+        <h2>Store identity &amp; tax</h2>
+        <p class="settings-card-sub">Shown on receipts, POS checkout, and customer summaries.</p>
+        <div class="settings-row">
+          <div class="settings-group">
+            <label for="{{ form.store_name.id_for_label }}">Store Name</label>
+            {{ form.store_name }}
+            {{ form.store_name.errors }}
           </div>
-        {% endif %}
-        {{ form.store_logo }}
-        {{ form.store_logo.errors }}
-      </label>
+          <div class="settings-group">
+            <label for="{{ form.default_tax_rate.id_for_label }}">Default Tax Rate (%)</label>
+            {{ form.default_tax_rate }}
+            {{ form.default_tax_rate.errors }}
+          </div>
+        </div>
+        <label class="settings-toggle" for="{{ form.enable_tax.id_for_label }}">
+          {{ form.enable_tax }}
+          <span><strong>Enable Tax Calculations</strong><small>Apply the default tax rate at POS checkout.</small></span>
+        </label>
+        <div class="settings-row" style="margin-top:12px;">
+          <div class="settings-group">
+            <label for="{{ form.store_logo.id_for_label }}">Store Logo (optional)</label>
+            {% if form.instance.store_logo %}
+              <img src="{{ form.instance.store_logo.url }}" alt="Logo" style="max-height:60px;object-fit:contain;border:1px solid var(--line);border-radius:6px;padding:4px;background:#fff;margin-bottom:6px;justify-self:start;">
+            {% endif %}
+            {{ form.store_logo }}
+            {{ form.store_logo.errors }}
+          </div>
+          <div class="settings-group">
+            <label for="{{ form.receipt_header.id_for_label }}">Receipt Header Text</label>
+            {{ form.receipt_header }}
+            {% if form.receipt_header.help_text %}<small class="field-help">{{ form.receipt_header.help_text }}</small>{% endif %}
+            {{ form.receipt_header.errors }}
+          </div>
+        </div>
+      </section>
 
-      <label>Enable Tax Calculations
-        <span style="display: flex; align-items: center; gap: 10px;">
-          {{ form.enable_tax }} Yes, calculate tax at checkout
-        </span>
-        {{ form.enable_tax.errors }}
-      </label>
-
-      <label>Default Tax Rate (%)
-        {{ form.default_tax_rate }}
-        {{ form.default_tax_rate.errors }}
-      </label>
-
-      <div style="margin-top: 20px; border-top: 1px solid var(--line); padding-top: 18px;">
-        <h3 style="margin: 0 0 6px; font-size: 15px;">POS Stock Override (Inventory Sync)</h3>
-        <p style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">
-          Choose how POS handles items showing low or zero stock on the website while physical stock is being counted.
-          Overridden sales auto-reconcile to <strong>0</strong> (never negative) and are logged for audit.
-        </p>
-        <label>POS Stock Override Mode
+      <!-- Card 2: POS Stock Override -->
+      <section class="settings-card">
+        <h2>POS Stock Override (Inventory Sync)</h2>
+        <p class="settings-card-sub">Controls how POS handles items reading low or zero while physical stock is being counted. Overridden sales auto-reconcile to <strong>0</strong> and are audited.</p>
+        <div class="settings-group">
+          <label for="{{ form.pos_stock_override_mode.id_for_label }}">POS Stock Override Mode</label>
           {{ form.pos_stock_override_mode }}
           {{ form.pos_stock_override_mode.errors }}
-        </label>
-        <ul style="margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 4px;">
-          <li><strong>Strict:</strong> Blocks any sale above recorded stock (recommended once inventory is synced).</li>
-          <li><strong>Require manager approval:</strong> Cashier sends one request for short items; manager approves from their phone or enters their personal PIN on the till.</li>
-          <li><strong>Allow cashier directly (audited):</strong> Use temporarily when no manager is available; shows a persistent warning on the Dashboard until switched back.</li>
+        </div>
+        <ul class="settings-mode-list">
+          <li><strong>Strict:</strong> Blocks sales above recorded stock (best once inventory is synced).</li>
+          <li><strong>Require manager approval:</strong> Cashier requests approval; manager approves remotely or enters PIN on the till.</li>
+          <li><strong>Allow cashier directly (audited):</strong> Temporary fallback when no manager is available; shows a Dashboard warning.</li>
         </ul>
-      </div>
+      </section>
 
-      <label>Receipt Header Text
-        {{ form.receipt_header }}
-        <small class="field-help">{{ form.receipt_header.help_text }}</small>
-        {{ form.receipt_header.errors }}
-      </label>
+      <!-- Card 3: End-of-Day Notifications -->
+      <section class="settings-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <h2>End-of-Day Summary &amp; Notifications</h2>
+            <p class="settings-card-sub" style="margin-bottom:0;">Auto-close schedule and alert delivery channels.</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="badge {% if smtp_configured %}badge-ok{% else %}badge-low{% endif %}">SMTP: {% if smtp_configured %}Ready{% else %}Unset{% endif %}</span>
+            <span class="badge {% if vapid_configured %}badge-ok{% else %}badge-low{% endif %}">Push: {% if vapid_configured %}Ready{% else %}Unset{% endif %}</span>
+          </div>
+        </div>
+        <label class="settings-toggle" for="{{ form.eod_auto_close_enabled.id_for_label }}">
+          {{ form.eod_auto_close_enabled }}
+          <span><strong>Automatic End-of-Day Close</strong><small>Auto-close and notify authorised staff if nobody closes manually.</small></span>
+        </label>
+        <label class="settings-toggle" for="{{ form.eod_notify_email_enabled.id_for_label }}">
+          {{ form.eod_notify_email_enabled }}
+          <span><strong>Email Notifications</strong><small>Send EOD summaries to authorised staff with email addresses.</small></span>
+        </label>
+        <label class="settings-toggle" for="{{ form.eod_notify_push_enabled.id_for_label }}">
+          {{ form.eod_notify_push_enabled }}
+          <span><strong>Browser / PWA Push Notifications</strong><small>Send push alerts to staff who enabled notifications on their device.</small></span>
+        </label>
+        <div class="settings-row" style="margin-top:12px;">
+          <div class="settings-group">
+            <label for="{{ form.eod_auto_close_time.id_for_label }}">Auto-Close Cutoff (Africa/Lagos)</label>
+            {{ form.eod_auto_close_time }}
+            {% if form.eod_auto_close_time.help_text %}<small class="field-help">{{ form.eod_auto_close_time.help_text }}</small>{% endif %}
+            {{ form.eod_auto_close_time.errors }}
+          </div>
+          <div class="settings-group">
+            <label for="{{ form.eod_site_base_url.id_for_label }}">Public Site Base URL</label>
+            {{ form.eod_site_base_url }}
+            {% if form.eod_site_base_url.help_text %}<small class="field-help">{{ form.eod_site_base_url.help_text }}</small>{% endif %}
+            {{ form.eod_site_base_url.errors }}
+          </div>
+        </div>
+      </section>
 
-      <div style="margin-top: 30px; border-top: 1px solid var(--line); padding-top: 20px;">
-        <h3 style="margin-bottom: 15px;">Google Drive Backup Integration</h3>
-        
+      <!-- Card 4: Google Drive Backup Integration -->
+      <section class="settings-card">
+        <h2>Google Drive Backup Integration</h2>
+        <p class="settings-card-sub">Automatically back up your database and media files to Google Drive.</p>
+
         {% if form.instance.google_service_account_json and form.instance.google_drive_folder_id and not form.google_service_account_json.errors and not form.google_drive_folder_id.errors %}
-          <!-- Configured State Card -->
-          <div id="backup-status-card" style="background: #f4fbf9; border: 1px solid #ccece6; padding: 16px; border-radius: 6px; margin-bottom: 20px;">
-            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
-              <span style="font-size: 18px; line-height: 1;">🔒</span>
-              <strong style="color: #0f5132; font-size: 14.5px;">Google Drive Credentials Configured</strong>
+          <div id="backup-status-card" style="background:#f4fbf9;border:1px solid #ccece6;padding:12px 14px;border-radius:10px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong style="color:#0f5132;font-size:13.5px;">Credentials configured</strong>
+                <div style="font-size:12px;color:#1f513c;margin-top:2px;">Folder: <code style="font-size:11.5px;">{{ form.instance.google_drive_folder_id|slice:":8" }}...{{ form.instance.google_drive_folder_id|slice:"-4:" }}</code></div>
+              </div>
+              <button type="button" class="button" id="btn-edit-backup-creds" style="min-height:32px;padding:4px 10px;font-size:12.5px;">Modify</button>
             </div>
-            <div style="font-size: 13.5px; color: #1f513c; display: grid; gap: 8px; margin-bottom: 16px;">
-              <div><strong>Service Account Key:</strong> <span style="background: #e8f5f1; padding: 3px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; color: #0f5132; border: 1px solid #b3e2d5;">✅ Active & Validated</span></div>
-              <div><strong>Backup Folder ID:</strong> <span style="font-family: monospace; font-size: 12px; background: #f8faf9; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--ink);">{{ form.instance.google_drive_folder_id|slice:":8" }}...{{ form.instance.google_drive_folder_id|slice:"-4:" }}</span></div>
-            </div>
-            <button type="button" class="button" id="btn-edit-backup-creds" style="font-size: 13px; padding: 6px 12px; min-height: auto; font-weight: bold;">Modify Credentials</button>
           </div>
-          
-          <!-- Hidden Inputs Container -->
-          <div id="backup-inputs-container" style="display: none;">
-            <label>Google Service Account credentials.json
+          <div id="backup-inputs-container" style="display:none;margin-bottom:12px;">
+            <div class="settings-group">
+              <label for="{{ form.google_service_account_json.id_for_label }}">Google Service Account credentials.json</label>
               {{ form.google_service_account_json }}
-              <small class="field-help">{{ form.google_service_account_json.help_text }}</small>
+              {% if form.google_service_account_json.help_text %}<small class="field-help">{{ form.google_service_account_json.help_text }}</small>{% endif %}
               {{ form.google_service_account_json.errors }}
-            </label>
-
-            <label>Google Drive Folder ID
+            </div>
+            <div class="settings-group">
+              <label for="{{ form.google_drive_folder_id.id_for_label }}">Google Drive Folder ID</label>
               {{ form.google_drive_folder_id }}
-              <small class="field-help">The ID of the Google Drive folder where backups should be uploaded.</small>
+              <small class="field-help">ID of the Google Drive folder where backups should be uploaded.</small>
               {{ form.google_drive_folder_id.errors }}
-            </label>
+            </div>
           </div>
-
           <script>
             document.addEventListener("DOMContentLoaded", () => {
               const btnEdit = document.getElementById("btn-edit-backup-creds");
@@ -109,135 +301,84 @@
             });
           </script>
         {% else %}
-          <!-- Unconfigured State (Show Inputs) -->
-          <div>
-            <label>Google Service Account credentials.json
-              {{ form.google_service_account_json }}
-              <small class="field-help">{{ form.google_service_account_json.help_text }}</small>
-              {{ form.google_service_account_json.errors }}
-            </label>
-
-            <label>Google Drive Folder ID
-              {{ form.google_drive_folder_id }}
-              <small class="field-help">The ID of the Google Drive folder where backups should be uploaded.</small>
-              {{ form.google_drive_folder_id.errors }}
-            </label>
+          <div class="settings-group">
+            <label for="{{ form.google_service_account_json.id_for_label }}">Google Service Account credentials.json</label>
+            {{ form.google_service_account_json }}
+            {% if form.google_service_account_json.help_text %}<small class="field-help">{{ form.google_service_account_json.help_text }}</small>{% endif %}
+            {{ form.google_service_account_json.errors }}
+          </div>
+          <div class="settings-group">
+            <label for="{{ form.google_drive_folder_id.id_for_label }}">Google Drive Folder ID</label>
+            {{ form.google_drive_folder_id }}
+            <small class="field-help">ID of the Google Drive folder where backups should be uploaded.</small>
+            {{ form.google_drive_folder_id.errors }}
           </div>
         {% endif %}
 
-        <label>Enable Automatic Backups
-          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-            {{ form.auto_backup_enabled }} Yes, periodically back up in the background
-          </span>
-          {{ form.auto_backup_enabled.errors }}
-        </label>
-
-        <label>Auto-Backup Interval (Hours)
-          {{ form.auto_backup_interval_hours }}
-          {{ form.auto_backup_interval_hours.errors }}
-        </label>
-      </div>
-
-      <div style="margin-top: 30px; border-top: 1px solid var(--line); padding-top: 20px;">
-        <h3 style="margin-bottom: 10px;">End-of-Day Summary &amp; Notifications</h3>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; font-size: 12.5px;">
-          <span class="badge {% if smtp_configured %}badge-ok{% else %}badge-low{% endif %}">
-            SMTP Email: {% if smtp_configured %}Configured{% else %}Not configured (.env){% endif %}
-          </span>
-          <span class="badge {% if vapid_configured %}badge-ok{% else %}badge-low{% endif %}">
-            Web Push VAPID: {% if vapid_configured %}Configured{% else %}Not configured (.env){% endif %}
-          </span>
+        <div class="settings-row" style="margin-top:10px;">
+          <label class="settings-toggle" for="{{ form.auto_backup_enabled.id_for_label }}" style="margin-bottom:0;">
+            {{ form.auto_backup_enabled }}
+            <span><strong>Automatic Backups</strong><small>Back up periodically in the background.</small></span>
+          </label>
+          <div class="settings-group" style="margin-bottom:0;">
+            <label for="{{ form.auto_backup_interval_hours.id_for_label }}">Interval (Hours)</label>
+            {{ form.auto_backup_interval_hours }}
+            {{ form.auto_backup_interval_hours.errors }}
+          </div>
         </div>
+      </section>
 
-        <label>Automatic End-of-Day Close
-          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-            {{ form.eod_auto_close_enabled }} Auto-close the day and notify authorised staff if nobody closes manually
-          </span>
-          {{ form.eod_auto_close_enabled.errors }}
-        </label>
-
-        <label>Auto-Close Cutoff Time (Africa/Lagos)
-          {{ form.eod_auto_close_time }}
-          <small class="field-help">{{ form.eod_auto_close_time.help_text }}</small>
-          {{ form.eod_auto_close_time.errors }}
-        </label>
-
-        <label>Email Notifications
-          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-            {{ form.eod_notify_email_enabled }} Send EOD summary emails to authorised staff with email addresses
-          </span>
-          {{ form.eod_notify_email_enabled.errors }}
-        </label>
-
-        <label>Browser / PWA Push Notifications
-          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-            {{ form.eod_notify_push_enabled }} Send push notifications to authorised staff who enabled alerts on their device
-          </span>
-          {{ form.eod_notify_push_enabled.errors }}
-        </label>
-
-        <label>Public Site Base URL (for Email Links)
-          {{ form.eod_site_base_url }}
-          <small class="field-help">{{ form.eod_site_base_url.help_text }}</small>
-          {{ form.eod_site_base_url.errors }}
-        </label>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="button primary">Save Settings</button>
       </div>
+    </div>
 
-      <button class="button primary" style="margin-top: 20px;">Save Settings</button>
-    </form>
+    <aside class="settings-col settings-side-sticky">
+      <section class="settings-card">
+        <h2>Admin Shortcuts</h2>
+        <p class="settings-card-sub">Jump to related management screens.</p>
+        <div style="display:grid;gap:8px;">
+          <a class="button wide" style="text-align:center;" href="{% url 'settings_category_list' %}">Categories</a>
+          <a class="button wide" style="text-align:center;" href="{% url 'settings_staff_list' %}">Staff Accounts</a>
+          <a class="button wide danger" style="text-align:center;" href="/admin/" target="_blank">Django Admin &rarr;</a>
+        </div>
+      </section>
+
+      <section class="settings-card">
+        <h2>Recent Backups</h2>
+        <p class="settings-card-sub">Run a manual backup or check latest runs.</p>
+        <button type="submit" form="manual-backup-form" class="button primary wide" style="margin-bottom:12px;">Backup Now</button>
+        <div class="settings-backup-log">
+          {% if backup_logs %}
+            <ul style="list-style:none;padding:0;margin:0;display:grid;gap:8px;">
+              {% for log in backup_logs %}
+                <li style="border-bottom:1px solid var(--line);padding-bottom:6px;">
+                  <div style="display:flex;justify-content:space-between;gap:8px;font-weight:600;">
+                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ log.file_name }}">{{ log.file_name }}</span>
+                    {% if log.status == 'success' %}
+                      <span style="color:var(--success);flex-shrink:0;">OK</span>
+                    {% else %}
+                      <span style="color:var(--danger);flex-shrink:0;">Failed</span>
+                    {% endif %}
+                  </div>
+                  <div style="color:var(--muted);font-size:11px;margin-top:2px;">
+                    {{ log.timestamp|date:"M j, H:i" }}{% if log.file_size_bytes %} · {{ log.file_size_bytes|filesizeformat }}{% endif %}
+                  </div>
+                  {% if log.error_message %}
+                    <div style="color:var(--danger);font-size:11px;margin-top:3px;background:#fff5f5;padding:4px 6px;border-radius:4px;word-break:break-word;">
+                      {{ log.error_message }}
+                    </div>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p style="color:var(--muted);margin:0;text-align:center;">No backup logs yet.</p>
+          {% endif %}
+        </div>
+      </section>
+    </aside>
   </div>
-
-  <aside class="panel">
-    <h2>Admin Actions</h2>
-    <p style="color: var(--muted); margin-bottom: 18px;">Quick links for store management.</p>
-    <div style="display: grid; gap: 10px; margin-bottom: 24px;">
-      <a class="button wide" style="text-align: center;" href="{% url 'settings_category_list' %}">Categories</a>
-      <a class="button wide" style="text-align: center;" href="{% url 'settings_staff_list' %}">Staff Accounts</a>
-      <hr style="border: 0; border-top: 1px solid var(--line); margin: 10px 0;">
-      <a class="button wide danger" style="text-align: center;" href="/admin/" target="_blank">Django Native Admin &rarr;</a>
-    </div>
-
-    <h2>Google Drive Backup</h2>
-    <p style="color: var(--muted); margin-bottom: 12px;">Back up database and media files to Google Drive.</p>
-    <div style="margin-bottom: 24px;">
-      <form action="{% url 'trigger_manual_backup' %}" method="post">
-        {% csrf_token %}
-        <button type="submit" class="button primary wide" style="text-align: center; display: block; width: 100%;">Backup Now</button>
-      </form>
-    </div>
-
-    <h2>Recent Backups</h2>
-    <div style="max-height: 250px; overflow-y: auto; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: #fafafa;">
-      {% if backup_logs %}
-        <ul style="list-style: none; padding: 0; margin: 0; display: grid; gap: 8px;">
-          {% for log in backup_logs %}
-            <li style="border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 2px;">
-              <div style="display: flex; justify-content: space-between; font-weight: bold;">
-                <span style="max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;" title="{{ log.file_name }}">{{ log.file_name }}</span>
-                {% if log.status == 'success' %}
-                  <span style="color: var(--success);">Success</span>
-                {% else %}
-                  <span style="color: var(--danger);">Failed</span>
-                {% endif %}
-              </div>
-              <div style="color: var(--muted); font-size: 11px; margin-top: 2px;">
-                {{ log.timestamp|date:"Y-m-d H:i:s" }}
-                {% if log.file_size_bytes %}
-                  | {{ log.file_size_bytes|filesizeformat }}
-                {% endif %}
-              </div>
-              {% if log.error_message %}
-                <div style="color: var(--danger); font-size: 11px; margin-top: 3px; background: #fff5f5; padding: 4px; border-radius: 4px; word-break: break-all;">
-                  {{ log.error_message }}
-                </div>
-              {% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p style="color: var(--muted); margin: 0; text-align: center;">No backup logs found.</p>
-      {% endif %}
-    </div>
-  </aside>
-</div>
+</form>
+<form id="manual-backup-form" action="{% url 'trigger_manual_backup' %}" method="post" style="display:none;">{% csrf_token %}</form>
 {% endblock %}

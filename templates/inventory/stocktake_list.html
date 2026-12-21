@@ -1,16 +1,69 @@
 {% extends 'base.html' %}
 {% block title %}Opening Stocktakes{% endblock %}
+{% block extra_head %}
+<style>
+  @media (max-width: 720px) {
+    .st-list-table thead { display: none; }
+    .st-list-table,
+    .st-list-table tbody,
+    .st-list-table tr,
+    .st-list-table td { display: block; width: 100%; box-sizing: border-box; }
+    .st-list-table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      align-items: center;
+    }
+    .st-list-table tr:last-child { border-bottom: 0; }
+    .st-list-table td { border: 0; padding: 0; font-size: 12.5px; }
+    .st-cell-name { grid-column: 1; font-size: 14px; }
+    .st-cell-status { grid-column: 2; justify-self: end; }
+    .st-cell-meta { grid-column: 1; color: var(--muted); }
+    .st-cell-action { grid-column: 2; justify-self: end; }
+    .st-cell-action .button { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
+  }
+</style>
+{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
-  <div><h1 style="margin:0">Opening Inventory</h1><p class="muted">Count in zones, review, then apply once.</p></div>
-  {% if user.role == 'admin' %}<a class="button primary" href="{% url 'stocktake_create' %}">New Stocktake</a>{% endif %}
-</div>
-<div class="card" style="overflow:auto">
-<table style="width:100%;border-collapse:collapse">
-<thead><tr><th>Name</th><th>Status</th><th>Zones</th><th>Count lines</th><th>Created</th><th></th></tr></thead>
-<tbody>
-{% for session in sessions %}
-<tr><td><strong>{{ session.name }}</strong></td><td>{{ session.get_status_display }}</td><td>{{ session.zone_count }}</td><td>{{ session.count_count }}</td><td>{{ session.created_at|date:'Y-m-d H:i' }}</td><td><a class="button" href="{% url 'stocktake_detail' session.id %}">Open</a></td></tr>
-{% empty %}<tr><td colspan="6">No opening stocktake has been created.</td></tr>{% endfor %}
-</tbody></table></div>
+<section class="heading">
+  <div>
+    <h1>Opening Inventory</h1>
+    <p style="margin:3px 0 0;color:var(--muted);font-size:13px;">Count in zones, review, then apply once.</p>
+  </div>
+  {% if user.role == 'admin' or user.is_superuser %}<a class="button primary" href="{% url 'stocktake_create' %}">New Stocktake</a>{% endif %}
+</section>
+<section class="panel" style="padding:0;overflow-x:auto;">
+  <table class="st-list-table">
+    <thead>
+      <tr>
+        <th style="padding-left:18px;">Name</th>
+        <th>Status</th>
+        <th>Zones</th>
+        <th>Count lines</th>
+        <th>Created</th>
+        <th style="padding-right:18px;"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for session in sessions %}
+      <tr>
+        <td class="st-cell-name" style="padding-left:18px;"><strong>{{ session.name }}</strong></td>
+        <td class="st-cell-status">
+          {% if session.status == 'applied' %}<span class="badge badge-ok">{{ session.get_status_display }}</span>
+          {% elif session.status == 'in_progress' or session.status == 'counting' %}<span class="badge badge-low">{{ session.get_status_display }}</span>
+          {% else %}<span class="badge">{{ session.get_status_display }}</span>{% endif %}
+        </td>
+        <td class="st-cell-meta">{{ session.zone_count }} zone{{ session.zone_count|pluralize }} · {{ session.count_count }} line{{ session.count_count|pluralize }} · {{ session.created_at|date:'M j, H:i' }}</td>
+        <td class="st-cell-meta" style="display:none;"></td>
+        <td class="st-cell-meta" style="display:none;"></td>
+        <td class="st-cell-action" style="padding-right:18px;text-align:right;"><a class="button" href="{% url 'stocktake_detail' session.id %}">Open</a></td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6" style="padding:20px;color:var(--muted);">No opening stocktake has been created.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
 {% endblock %}

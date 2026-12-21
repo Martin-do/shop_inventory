@@ -1,25 +1,72 @@
 {% extends "base.html" %}
 {% block title %}Manage Staff Access{% endblock %}
+{% block extra_head %}
+<style>
+  @media (max-width: 720px) {
+    .staff-table thead { display: none; }
+    .staff-table,
+    .staff-table tbody,
+    .staff-table tr,
+    .staff-table td { display: block; width: 100%; box-sizing: border-box; }
+    .staff-table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      align-items: center;
+    }
+    .staff-table tr:last-child { border-bottom: 0; }
+    .staff-table td { border: 0; padding: 0 !important; font-size: 12.5px; }
+    .staff-cell-name { grid-column: 1; font-size: 14px; }
+    .staff-cell-status { grid-column: 2; justify-self: end; }
+    .staff-cell-meta { grid-column: 1; color: var(--muted); }
+    .staff-cell-action { grid-column: 2; justify-self: end; }
+    .staff-cell-action .button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+    .staff-hide-mob { display: none !important; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <section class="heading">
-  <div><h1>Staff Access</h1><p style="color:var(--muted);margin:6px 0 0;font-size:13px">Roles are presets; individual permissions determine actual access.</p></div>
-  <div class="actions"><a class="button" href="{% url 'settings_dashboard' %}">Back to Settings</a>{% if perms.inventory.create_staff %}<a class="button primary" href="{% url 'settings_staff_create' %}">Create Staff Account</a>{% endif %}</div>
+  <div>
+    <h1>Staff Access</h1>
+    <p style="color:var(--muted);margin:3px 0 0;font-size:13px">Roles are presets; individual permissions determine actual access.</p>
+  </div>
+  <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="button" href="{% url 'settings_dashboard' %}">Settings</a>
+    {% if perms.inventory.create_staff %}<a class="button primary" href="{% url 'settings_staff_create' %}">Create Staff</a>{% endif %}
+  </div>
 </section>
 
-<section class="panel" style="overflow:auto; padding: 0;">
-  <table>
-    <thead><tr><th style="padding-left: 20px;">Staff member</th><th>Status</th><th>Access preset</th><th>Effective permissions</th><th>Last login</th><th style="padding-right: 20px;">Actions</th></tr></thead>
+<section class="panel" style="overflow-x:auto;padding:0;">
+  <table class="staff-table">
+    <thead>
+      <tr>
+        <th style="padding-left:20px;">Staff member</th>
+        <th>Status</th>
+        <th>Access preset</th>
+        <th>Effective permissions</th>
+        <th>Last login</th>
+        <th style="padding-right:20px;">Actions</th>
+      </tr>
+    </thead>
     <tbody>
       {% for row in access_rows %}
       <tr>
-        <td style="padding-left: 20px;"><strong style="font-weight: 600;">{{ row.user.get_full_name|default:row.user.username }}</strong><small>{{ row.user.username }}{% if row.user.email %} · {{ row.user.email }}{% endif %}</small></td>
-        <td>{% if row.user.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-danger">Inactive</span>{% endif %}</td>
-        <td>{% if row.user.is_superuser %}<strong style="font-weight: 600;">Owner / system administrator</strong>{% elif row.groups %}{{ row.groups|join:", " }}{% else %}<span style="color:var(--muted)">Custom access</span>{% endif %}</td>
-        <td><strong style="font-family: var(--font-display); font-weight: 700;">{{ row.permission_count }}</strong> <span style="color: var(--muted);">capabilities</span></td>
-        <td>{% if row.user.last_login %}<span style="color: var(--muted);">{{ row.user.last_login|date:"M j, Y H:i" }}</span>{% else %}<span style="color:var(--muted)">Never</span>{% endif %}</td>
-        <td style="padding-right: 20px;">{% if perms.inventory.edit_staff and row.can_edit %}<a class="button" href="{% url 'settings_staff_update' row.user.pk %}">Edit access</a>{% endif %}</td>
+        <td class="staff-cell-name" style="padding-left:20px;">
+          <strong style="font-weight:600;">{{ row.user.get_full_name|default:row.user.username }}</strong>
+          <small style="display:block;color:var(--muted);font-size:12px;">{{ row.user.username }}{% if row.user.email %} · {{ row.user.email }}{% endif %}</small>
+        </td>
+        <td class="staff-cell-status">{% if row.user.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-danger">Inactive</span>{% endif %}</td>
+        <td class="staff-cell-meta">{% if row.user.is_superuser %}<strong style="font-weight:600;">Owner / admin</strong>{% elif row.groups %}{{ row.groups|join:", " }}{% else %}<span style="color:var(--muted)">Custom</span>{% endif %} · {{ row.permission_count }} perm{{ row.permission_count|pluralize }}</td>
+        <td class="staff-hide-mob"><strong style="font-family:var(--font-display);font-weight:700;">{{ row.permission_count }}</strong> <span style="color:var(--muted);">capabilities</span></td>
+        <td class="staff-hide-mob">{% if row.user.last_login %}<span style="color:var(--muted);">{{ row.user.last_login|date:"M j, Y H:i" }}</span>{% else %}<span style="color:var(--muted)">Never</span>{% endif %}</td>
+        <td class="staff-cell-action" style="padding-right:20px;text-align:right;">{% if perms.inventory.edit_staff and row.can_edit %}<a class="button" href="{% url 'settings_staff_update' row.user.pk %}">Edit access</a>{% endif %}</td>
       </tr>
-      {% empty %}<tr><td colspan="6" style="padding: 24px 20px; color: var(--muted);">No staff accounts found.</td></tr>{% endfor %}
+      {% empty %}
+      <tr><td colspan="6" style="padding:24px 20px;color:var(--muted);">No staff accounts found.</td></tr>
+      {% endfor %}
     </tbody>
   </table>
 </section>

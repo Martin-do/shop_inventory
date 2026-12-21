@@ -1,10 +1,73 @@
 {% extends "base.html" %}
 {% load humanize %}
 {% block title %}Products{% endblock %}
+{% block extra_head %}
+<style>
+  .prod-thumb {
+    width: 38px;
+    height: 38px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .prod-thumb-empty {
+    width: 38px;
+    height: 38px;
+    background: #f2f0e9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 16px;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  @media (max-width: 760px) {
+    .prod-table thead { display: none; }
+    .prod-table,
+    .prod-table tbody,
+    .prod-table tr,
+    .prod-table td { display: block; width: 100%; box-sizing: border-box; }
+    .prod-table tr {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    .prod-table tr:last-child { border-bottom: 0; }
+    .prod-table td { border: 0; padding: 0 !important; }
+    .prod-cell-img { grid-column: 1; grid-row: 1 / span 2; }
+    .prod-cell-name { grid-column: 2; grid-row: 1; font-size: 14px; line-height: 1.25; }
+    .prod-cell-stock { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; }
+    .prod-cell-price { grid-column: 2 / span 2; grid-row: 2; font-size: 12.5px; color: var(--muted); }
+    .prod-cell-barcode,
+    .prod-cell-reorder,
+    .prod-cell-status { display: none !important; }
+    .prod-cell-actions {
+      grid-column: 1 / -1;
+      grid-row: 3;
+      display: flex !important;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .prod-cell-actions .button {
+      min-height: 32px;
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+    .prod-cell-actions form { margin: 0; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <section class="heading">
   <h1>Products</h1>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;">
     {% if can_change_selling_price %}<a class="button" href="{% url 'price_review' %}">Price review</a>{% endif %}
     {% if can_open_receipts %}<a class="button" href="{% url 'receive_stock' %}">Receive stock</a>{% endif %}
     {% if can_create_products %}<a class="button primary" href="{% url 'product_create' %}">Add Product</a>{% endif %}
@@ -17,28 +80,28 @@
 </form>
 
 <section id="product-search-results" class="panel" style="padding: 0; overflow-x: auto;" aria-live="polite">
-  <table>
+  <table class="prod-table">
     <thead><tr><th style="padding-left: 20px;">Image</th><th>Name</th><th>Barcode</th><th>Price</th>{% if can_view_stock %}<th>Stock</th>{% endif %}<th>Reorder</th><th>Status</th><th style="padding-right: 20px;">Actions</th></tr></thead>
     <tbody>
       {% for product in products %}
         <tr class="{% if product.is_low_stock %}low{% endif %}{% if not product.is_active %} inactive{% endif %}">
-          <td style="padding-left: 20px;">
+          <td class="prod-cell-img" style="padding-left: 20px;">
             {% if product.image %}
-              <img src="{{ product.image.url }}" alt="{{ product.name }}" style="width: 38px; height: 38px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line);">
+              <img src="{{ product.image.url }}" alt="{{ product.name }}" class="prod-thumb">
             {% else %}
-              <div style="width: 38px; height: 38px; background: #f2f0e9; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--muted); font-size: 16px; border: 1px solid var(--line);">📦</div>
+              <div class="prod-thumb-empty">📦</div>
             {% endif %}
           </td>
-          <td style="font-weight: 500;">{{ product.name }}{% if product.variant %} <span style="color: var(--muted); font-weight: 400;">({{ product.variant }})</span>{% endif %}</td>
-          <td style="color: var(--muted); font-family: var(--font-display); font-size: 12.5px;">{{ product.barcode }}</td>
-          <td style="font-weight: 500;">
+          <td class="prod-cell-name" style="font-weight: 500;">{{ product.name }}{% if product.variant %} <span style="color: var(--muted); font-weight: 400;">({{ product.variant }})</span>{% endif %}{% if not product.is_active %} <span class="badge badge-off" style="font-size:10.5px;">Inactive</span>{% endif %}</td>
+          <td class="prod-cell-barcode" style="color: var(--muted); font-family: var(--font-display); font-size: 12.5px;">{{ product.barcode }}</td>
+          <td class="prod-cell-price" style="font-weight: 500;">
             ₦{{ product.selling_price|intcomma }} / unit
             {% if product.units_per_pack %}<div style="font-size:12px;color:var(--muted);">₦{{ product.effective_pack_selling_price|intcomma }} / pack · {{ product.units_per_pack }} units</div>{% endif %}
           </td>
-          {% if can_view_stock %}<td>{% if product.is_low_stock %}<span class="badge badge-low">{{ product.stock_on_hand }} live</span>{% else %}<span class="badge badge-ok">{{ product.stock_on_hand }} live</span>{% endif %}{% if product.units_per_pack %}<div style="margin-top:4px;font-size:12px;color:var(--muted);">{{ product.stock_pack_count }} pack{{ product.stock_pack_count|pluralize }} + {{ product.stock_loose_units }} loose</div>{% endif %}{% if product.pending_stocktake_quantity != None %}<div style="margin-top:5px;font-size:12px;color:var(--muted);"><strong style="color:var(--text);">{{ product.pending_stocktake_quantity }}</strong> pending count{% if pending_stocktake_session %}<br><span>{{ pending_stocktake_session.name }} · {{ pending_stocktake_session.get_status_display }}</span>{% endif %}</div>{% endif %}</td>{% endif %}
-          <td style="color: var(--muted);">{{ product.reorder_level }}</td>
-          <td>{% if product.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-off">Inactive</span>{% endif %}</td>
-          <td class="actions" style="padding-right: 20px;">
+          {% if can_view_stock %}<td class="prod-cell-stock">{% if product.is_low_stock %}<span class="badge badge-low">{{ product.stock_on_hand }} live</span>{% else %}<span class="badge badge-ok">{{ product.stock_on_hand }} live</span>{% endif %}{% if product.units_per_pack %}<div style="margin-top:4px;font-size:11.5px;color:var(--muted);">{{ product.stock_pack_count }}p + {{ product.stock_loose_units }}u</div>{% endif %}{% if product.pending_stocktake_quantity != None %}<div style="margin-top:4px;font-size:11.5px;color:var(--muted);"><strong style="color:var(--text);">{{ product.pending_stocktake_quantity }}</strong> pending</div>{% endif %}</td>{% endif %}
+          <td class="prod-cell-reorder" style="color: var(--muted);">{{ product.reorder_level }}</td>
+          <td class="prod-cell-status">{% if product.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-off">Inactive</span>{% endif %}</td>
+          <td class="actions prod-cell-actions" style="padding-right: 20px;">
             {% if can_edit_products %}<a class="button" href="{% url 'product_update' product.pk %}">Edit</a>{% endif %}
             {% if can_toggle_products %}
             <form method="post" action="{% url 'product_toggle_active' product.pk %}">

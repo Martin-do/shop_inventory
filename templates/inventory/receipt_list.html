@@ -1,5 +1,67 @@
 {% extends "base.html" %}
 {% block title %}Stock Receipts &amp; Suppliers{% endblock %}
+{% block extra_head %}
+<style>
+  .sup-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 10px;
+  }
+  .sup-card {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fcfdfc;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sup-card-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: 2px;
+  }
+  .sup-card-actions .button {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+  @media (max-width: 720px) {
+    .sup-grid {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .sup-card {
+      padding: 10px 12px;
+      gap: 5px;
+    }
+    .rcpt-table thead { display: none; }
+    .rcpt-table,
+    .rcpt-table tbody,
+    .rcpt-table tr,
+    .rcpt-table td { display: block; width: 100%; box-sizing: border-box; }
+    .rcpt-table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 3px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      align-items: center;
+    }
+    .rcpt-table tr:last-child { border-bottom: 0; }
+    .rcpt-table td { border: 0; padding: 0 !important; font-size: 12.5px; }
+    .rcpt-ref { grid-column: 1; font-size: 13.5px; }
+    .rcpt-status { grid-column: 2; justify-self: end; }
+    .rcpt-supplier { grid-column: 1; color: var(--muted); }
+    .rcpt-meta { grid-column: 1; color: var(--muted); font-size: 12px; }
+    .rcpt-open { grid-column: 2; grid-row: 2 / span 2; justify-self: end; align-self: center; }
+    .rcpt-open .button { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
+    .rcpt-hide-mob { display: none !important; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <section class="heading">
   <div>
@@ -37,12 +99,12 @@
   </div>
 
   {% if suppliers %}
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;">
+  <div class="sup-grid">
     {% for sup in suppliers %}
-    <article style="padding:14px;border:1px solid var(--line);border-radius:12px;background:#fcfdfc;display:flex;flex-direction:column;gap:8px;">
+    <article class="sup-card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
         <div>
-          <a href="{% url 'stock_supplier_detail' sup.pk %}" style="font-weight:700;font-size:15px;">{{ sup.name }}</a>
+          <a href="{% url 'stock_supplier_detail' sup.pk %}" style="font-weight:700;font-size:14.5px;">{{ sup.name }}</a>
           {% if sup.phone %}<div style="font-size:12px;color:var(--muted);">{{ sup.phone }}</div>{% endif %}
         </div>
         <span class="badge">{{ sup.receipt_count }} deliver{{ sup.receipt_count|pluralize:"y,ies" }}</span>
@@ -50,23 +112,23 @@
       <div style="font-size:12px;color:var(--muted);">
         {% if sup.last_receipt_at %}Last delivery: {{ sup.last_receipt_at|date:"M j, Y" }}{% else %}No deliveries recorded yet{% endif %}
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px;">
+      <div class="sup-card-actions">
         {% if sup.open_draft %}
-          <a class="button primary" href="{% url 'stock_receipt_detail' sup.open_draft.pk %}" style="min-height:36px;padding:6px 12px;">Resume draft</a>
+          <a class="button primary" href="{% url 'stock_receipt_detail' sup.open_draft.pk %}">Resume draft</a>
           {% if can_receive_stock %}
           <form method="post" action="{% url 'stock_supplier_receive' sup.pk %}" style="margin:0;" onsubmit="return confirm('This supplier already has an open draft. Start another delivery anyway?');">
             {% csrf_token %}
             <input type="hidden" name="force_new" value="1">
-            <button class="button" type="submit" style="min-height:36px;padding:6px 12px;">New delivery</button>
+            <button class="button" type="submit">New delivery</button>
           </form>
           {% endif %}
         {% elif can_receive_stock %}
         <form method="post" action="{% url 'stock_supplier_receive' sup.pk %}" style="margin:0;">
           {% csrf_token %}
-          <button class="button primary" type="submit" style="min-height:36px;padding:6px 12px;">Receive stock</button>
+          <button class="button primary" type="submit">Receive stock</button>
         </form>
         {% endif %}
-        <a class="button" href="{% url 'stock_supplier_detail' sup.pk %}" style="min-height:36px;padding:6px 12px;">History</a>
+        <a class="button" href="{% url 'stock_supplier_detail' sup.pk %}">History</a>
       </div>
     </article>
     {% endfor %}
@@ -78,28 +140,28 @@
 
 <section class="panel" style="padding:0;overflow-x:auto;">
   <h2 style="font-size:15px;padding:16px 20px 6px;margin:0;">Recent Stock Receipts</h2>
-  <table>
+  <table class="rcpt-table">
     <thead><tr><th style="padding-left:20px;">Reference</th><th>Supplier</th><th>Status</th><th>Lines</th><th>Created by</th><th>Date</th><th style="padding-right:20px;"></th></tr></thead>
     <tbody>
       {% for receipt in receipts %}
       <tr>
-        <td style="padding-left:20px;"><strong>{{ receipt.reference }}</strong>{% if receipt.invoice_reference %}<br><small>Invoice: {{ receipt.invoice_reference }}</small>{% endif %}</td>
-        <td>
+        <td class="rcpt-ref" style="padding-left:20px;"><strong>{{ receipt.reference }}</strong>{% if receipt.invoice_reference %}<br><small>Invoice: {{ receipt.invoice_reference }}</small>{% endif %}</td>
+        <td class="rcpt-supplier">
           {% if receipt.supplier_record %}
             <a href="{% url 'stock_supplier_detail' receipt.supplier_record_id %}">{{ receipt.supplier_record.name }}</a>
           {% else %}
             {{ receipt.supplier|default:"-" }}
           {% endif %}
         </td>
-        <td>
+        <td class="rcpt-status">
           {% if receipt.status == "applied" %}<span class="badge badge-ok">{{ receipt.get_status_display }}</span>
           {% elif receipt.status == "submitted" %}<span class="badge badge-low">{{ receipt.get_status_display }}</span>
           {% else %}<span class="badge">{{ receipt.get_status_display }}</span>{% endif %}
         </td>
-        <td>{{ receipt.lines.count }}</td>
-        <td>{{ receipt.created_by.username }}</td>
-        <td>{{ receipt.created_at|date:"Y-m-d H:i" }}</td>
-        <td style="padding-right:20px;"><a class="button" href="{% url 'stock_receipt_detail' receipt.pk %}">Open</a></td>
+        <td class="rcpt-meta">{{ receipt.lines.count }} line{{ receipt.lines.count|pluralize }} · {{ receipt.created_at|date:"M j, H:i" }}</td>
+        <td class="rcpt-hide-mob">{{ receipt.created_by.username }}</td>
+        <td class="rcpt-hide-mob">{{ receipt.created_at|date:"Y-m-d H:i" }}</td>
+        <td class="rcpt-open" style="padding-right:20px;"><a class="button" href="{% url 'stock_receipt_detail' receipt.pk %}">Open</a></td>
       </tr>
       {% empty %}
       <tr><td colspan="7" style="padding:24px 20px;color:var(--muted);">{% if query %}No stock receipts match "{{ query }}".{% else %}No stock receipts yet.{% endif %}</td></tr>
