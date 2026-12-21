@@ -621,6 +621,47 @@
    const title=document.createElement('strong');
    title.textContent=j.product+(j.variant?' — '+j.variant:'');
    result.append(title);
+   const priceNum=Number(j.selling_price||0);
+   const priceRow=document.createElement('div');
+   priceRow.style.cssText='font-size:13px;font-weight:500;margin-top:4px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;';
+   const priceText=document.createElement('span');
+   priceText.textContent=priceNum>0
+     ? 'Price: ₦'+priceNum.toFixed(2)+(j.units_per_pack&&j.effective_pack_selling_price?' · Pack ('+j.units_per_pack+'): ₦'+Number(j.effective_pack_selling_price).toFixed(2):'')
+     : 'Price: Needs price (₦0)';
+   priceRow.append(priceText);
+   if(j.permissions&&j.permissions.change_selling_price&&j.product_id){
+     const editPriceBtn=document.createElement('button');
+     editPriceBtn.type='button';editPriceBtn.className='link-button';editPriceBtn.style.fontSize='12.5px';
+     editPriceBtn.textContent=priceNum>0?'Edit price':'Set price';
+     const priceEditor=document.createElement('div');
+     priceEditor.style.cssText='display:none;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;width:100%;';
+     const uIn=document.createElement('input');uIn.type='number';uIn.min='0.01';uIn.step='0.01';uIn.placeholder='Unit ₦';
+     uIn.value=priceNum>0?priceNum.toFixed(2):'';uIn.style.cssText='width:100px;min-height:34px;height:34px;padding:4px 8px;';
+     priceEditor.append(uIn);
+     let pIn=null;
+     if(j.units_per_pack){
+       pIn=document.createElement('input');pIn.type='number';pIn.min='0.01';pIn.step='0.01';pIn.placeholder='Pack ₦';
+       pIn.value=j.pack_selling_price||'';pIn.style.cssText='width:105px;min-height:34px;height:34px;padding:4px 8px;';
+       priceEditor.append(pIn);
+     }
+     const savePriceBtn=document.createElement('button');savePriceBtn.type='button';savePriceBtn.className='button primary';
+     savePriceBtn.style.cssText='min-height:34px;padding:4px 10px;font-size:12.5px;';savePriceBtn.textContent='Save price';
+     savePriceBtn.addEventListener('click',async()=>{
+       const body={selling_price:uIn.value.trim()};
+       if(pIn)body.pack_selling_price=pIn.value.trim();
+       const r=await fetch('/api/products/'+j.product_id+'/quick-price/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify(body)});
+       const d=await r.json().catch(()=>({}));
+       if(!r.ok){toast(d.error||'Could not update price.','error');return;}
+       j.selling_price=d.selling_price;j.pack_selling_price=d.pack_selling_price;j.effective_pack_selling_price=d.effective_pack_selling_price;
+       priceText.textContent='Price: ₦'+Number(d.selling_price).toFixed(2)+(j.units_per_pack&&d.effective_pack_selling_price?' · Pack ('+j.units_per_pack+'): ₦'+Number(d.effective_pack_selling_price).toFixed(2):'');
+       editPriceBtn.textContent='Edit price';priceEditor.style.display='none';
+       toast('Price updated for '+j.product,'success');
+     });
+     priceEditor.append(savePriceBtn);
+     editPriceBtn.addEventListener('click',()=>{priceEditor.style.display=priceEditor.style.display==='none'?'flex':'none';if(priceEditor.style.display==='flex')uIn.focus();});
+     priceRow.append(editPriceBtn,priceEditor);
+   }
+   result.append(priceRow);
    if(j.existing_count){
      productReady=false;
      saveButton.disabled=true;

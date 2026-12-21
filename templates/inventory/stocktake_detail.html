@@ -129,11 +129,24 @@
         {% endif %}
       </td>
       <td>
-        {% if row.product.selling_price %}
-          ₦{{ row.product.selling_price|intcomma }}
-        {% else %}
-          <span class="badge badge-low">Needs price</span>
-        {% endif %}
+        <div class="st-price-cell" data-product-id="{{ row.product_id }}" data-units-per-pack="{{ row.product.units_per_pack|default_if_none:'' }}">
+          {% if row.product.selling_price %}
+            ₦{{ row.product.selling_price|intcomma }}
+          {% else %}
+            <span class="badge badge-low">Needs price</span>
+          {% endif %}
+          {% if can_change_selling_price %}
+            <button type="button" class="link-button st-edit-price-btn" style="font-size:12px;margin-left:4px;">Edit</button>
+            <div class="st-inline-price-form" style="display:none;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+              <input type="number" class="st-ip-unit" min="0.01" step="0.01" value="{% if row.product.selling_price %}{{ row.product.selling_price }}{% endif %}" placeholder="Unit ₦" style="width:82px;min-height:32px;height:32px;padding:3px 6px;font-size:12.5px;">
+              {% if row.product.units_per_pack %}
+              <input type="number" class="st-ip-pack" min="0.01" step="0.01" value="{{ row.product.pack_selling_price|default_if_none:'' }}" placeholder="Pack ₦" style="width:82px;min-height:32px;height:32px;padding:3px 6px;font-size:12.5px;">
+              {% endif %}
+              <button type="button" class="button primary st-ip-save" style="min-height:32px;padding:3px 9px;font-size:12px;">Save</button>
+              <button type="button" class="button st-ip-cancel" style="min-height:32px;padding:3px 8px;font-size:12px;">×</button>
+            </div>
+          {% endif %}
+        </div>
       </td>
       <td>
         {% if row.status == 'approved' %}<span class="badge badge-ok">Approved</span>
@@ -187,5 +200,48 @@
     </form>
   </details>
 </section>
+{% endif %}
+{% if can_change_selling_price %}
+<script>
+(() => {
+  const csrf = () => document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+  document.addEventListener("click", async (event) => {
+    const editBtn = event.target.closest(".st-edit-price-btn");
+    if (editBtn) {
+      const cell = editBtn.closest(".st-price-cell");
+      const form = cell?.querySelector(".st-inline-price-form");
+      if (form) {
+        form.style.display = form.style.display === "flex" ? "none" : "flex";
+        if (form.style.display === "flex") form.querySelector(".st-ip-unit")?.focus();
+      }
+      return;
+    }
+    const cancelBtn = event.target.closest(".st-ip-cancel");
+    if (cancelBtn) {
+      const form = cancelBtn.closest(".st-inline-price-form");
+      if (form) form.style.display = "none";
+      return;
+    }
+    const saveBtn = event.target.closest(".st-ip-save");
+    if (saveBtn) {
+      const cell = saveBtn.closest(".st-price-cell");
+      const productId = cell?.dataset.productId;
+      const unitIn = cell?.querySelector(".st-ip-unit");
+      const packIn = cell?.querySelector(".st-ip-pack");
+      if (!productId || !unitIn) return;
+      const body = { selling_price: unitIn.value.trim() };
+      if (packIn) body.pack_selling_price = packIn.value.trim();
+      const res = await fetch(`/api/products/${productId}/quick-price/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.error || "Could not update price."); return; }
+      window.location.reload();
+    }
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}

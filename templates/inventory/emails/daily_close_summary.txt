@@ -1,0 +1,18 @@
+{{ store_name }} — Close of Business Summary
+Date: {{ date_label }}
+Status: {{ trigger_label }}
+
+Net sales: ₦{{ daily_close.net_sales_total|floatformat:2 }}
+Completed transactions: {{ daily_close.completed_sales_count }}
+Items sold: {{ daily_close.items_sold_count }}
+Discounts given: ₦{{ daily_close.discount_total|floatformat:2 }}
+Tax collected: ₦{{ daily_close.tax_total|floatformat:2 }}
+Reverted sales: {{ daily_close.reverted_sales_count }} (₦{{ daily_close.reverted_sales_total|floatformat:2 }})
+{% if daily_close.counted_cash is not None %}Counted cash: ₦{{ daily_close.counted_cash|floatformat:2 }} (Variance: ₦{{ daily_close.cash_variance|floatformat:2 }})
+{% endif %}{% if can_view_profit %}Estimated cost of goods: ₦{{ daily_close.estimated_cost_total|floatformat:2 }}
+Estimated profit: ₦{{ daily_close.estimated_profit_total|floatformat:2 }}
+{% endif %}{% if daily_close.notes %}
+Notes: {{ daily_close.notes }}
+{% endif %}
+View full sales breakdown:
+{{ breakdown_url }}

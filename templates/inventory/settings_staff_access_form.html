@@ -45,6 +45,10 @@
         <label>Last name{{ form.last_name }}{{ form.last_name.errors }}</label>
         <label>Password{{ form.password }}<small>{{ form.password.help_text }}</small>{{ form.password.errors }}</label>
         <label>Account status<span style="display:flex;align-items:center;gap:8px;font-weight:normal">{{ form.is_active }} Active account</span>{{ form.is_active.errors }}</label>
+        <label>Approval PIN {% if form.instance.pk and form.instance.profile.has_approval_pin %}<span class="badge badge-ok" style="font-size:11px;margin-left:6px;">PIN set</span>{% endif %}{{ form.approval_pin }}<small>{{ form.approval_pin.help_text }}</small>{{ form.approval_pin.errors }}</label>
+        {% if form.instance.pk and form.instance.profile.has_approval_pin %}
+        <label>Clear PIN<span style="display:flex;align-items:center;gap:8px;font-weight:normal">{{ form.clear_approval_pin }} Remove saved approval PIN</span></label>
+        {% endif %}
       </div>
     </section>
 

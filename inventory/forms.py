@@ -212,17 +212,25 @@ class StoreSettingsForm(forms.ModelForm):
             "store_logo",
             "default_tax_rate",
             "enable_tax",
+            "pos_stock_override_mode",
             "receipt_header",
             "receipt_footer",
             "google_drive_folder_id",
             "google_service_account_json",
             "auto_backup_enabled",
-            "auto_backup_interval_hours"
+            "auto_backup_interval_hours",
+            "eod_auto_close_enabled",
+            "eod_auto_close_time",
+            "eod_notify_email_enabled",
+            "eod_notify_push_enabled",
+            "eod_site_base_url",
         ]
         widgets = {
             "receipt_header": forms.Textarea(attrs={"rows": 3}),
             "receipt_footer": forms.Textarea(attrs={"rows": 3}),
             "google_service_account_json": forms.Textarea(attrs={"rows": 6, "placeholder": '{"type": "service_account", ...}'}),
+            "eod_auto_close_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "eod_site_base_url": forms.URLInput(attrs={"placeholder": "https://lekepee.com.ng"}),
         }
 
     def clean_google_service_account_json(self):

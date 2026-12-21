@@ -56,7 +56,7 @@ base.html: this partial adds no new access logic, only the layout around it.
     </div>
     {% endif %}
 
-    {% if perms.inventory.view_sales_reports or perms.inventory.view_own_sales or perms.inventory.view_all_sales or perms.inventory.reverse_sale or perms.inventory.create_sale or perms.inventory.view_audit_history %}
+    {% if perms.inventory.view_sales_reports or perms.inventory.view_daily_close or perms.inventory.perform_daily_close or perms.inventory.view_own_sales or perms.inventory.view_all_sales or perms.inventory.reverse_sale or perms.inventory.create_sale or perms.inventory.view_audit_history or user.is_superuser %}
     <div class="sidebar-group">
       <div class="sidebar-group-label">Insights</div>
       {% if perms.inventory.view_sales_reports %}
@@ -75,6 +75,19 @@ base.html: this partial adds no new access logic, only the layout around it.
       <a href="{% url 'reports' %}" class="sidebar-link{% if request.resolver_match.url_name == 'reports' %} is-active{% endif %}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 15l4-6 4 3 5-8"></path></svg>
         <span class="sidebar-link-text">Reports</span>
+      </a>
+      {% endif %}
+      {% if user.is_superuser or perms.inventory.view_daily_close or perms.inventory.perform_daily_close %}
+      <a href="{% url 'daily_close_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'daily_close_list' or request.resolver_match.url_name == 'daily_close_detail' %} is-active{% endif %}">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M9 16l2 2 4-4"></path></svg>
+        <span class="sidebar-link-text">Close of Business</span>
+      </a>
+      {% endif %}
+      {% if user.is_superuser or perms.inventory.view_daily_close %}
+      <a href="{% url 'notification_list' %}" class="sidebar-link{% if request.resolver_match.url_name == 'notification_list' %} is-active{% endif %}">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+        <span class="sidebar-link-text">Notifications</span>
+        <span id="sidebar-notif-badge" class="badge badge-danger" style="display:none;margin-left:auto;"></span>
       </a>
       {% endif %}
       {% if perms.inventory.view_audit_history %}

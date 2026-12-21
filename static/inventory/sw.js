@@ -5,7 +5,7 @@
 // would stay readable by whoever uses the browser next, even after logout.
 // The POS keeps the data it needs offline in per-account local storage.
 
-const CACHE_NAME = 'shop-pos-static-v2';
+const CACHE_NAME = 'shop-pos-static-v3';
 const ASSETS_TO_CACHE = [
   '/static/inventory/styles.css',
   '/static/inventory/app_hardening.js',
@@ -61,4 +61,38 @@ self.addEventListener('fetch', (event) => {
       fetch(event.request).catch(() => caches.match('/static/inventory/offline.html'))
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {
+    payload = { title: 'Shop Inventory', body: event.data ? event.data.text() : 'New notification.' };
+  }
+  const title = payload.title || 'Close of Business Summary';
+  const options = {
+    body: payload.body || 'Tap to view the full daily sales breakdown.',
+    tag: payload.tag || 'eod-summary',
+    data: { url: payload.url || '/notifications/' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/notifications/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.includes(self.location.origin) && 'focus' in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+    })
+  );
 });

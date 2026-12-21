@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<section class="heading">
+  <div>
+    <h1>Notifications</h1>
+    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">Close-of-Business sales summaries and alerts.</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="{% url 'daily_close_list' %}">Close of Business</a>
+    {% if unread_count %}
+    <form method="post" action="{% url 'notification_mark_all_read' %}" style="margin: 0;">
+      {% csrf_token %}
+      <button type="submit" class="button primary">Mark All Read ({{ unread_count }})</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel" style="margin-bottom: 18px;">
+  <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+    <div>
+      <h2 style="margin: 0 0 4px; font-size: 15px;">Browser / Phone Push Alerts</h2>
+      {% if not push_configured %}
+        <p style="margin: 0; font-size: 13px; color: var(--muted);">
+          Push notifications require VAPID keys in the server environment (<code>manage.py generate_vapid_keys</code>) and HTTPS.
+        </p>
+      {% elif not store_settings.eod_notify_push_enabled %}
+        <p style="margin: 0; font-size: 13px; color: var(--muted);">Push delivery is currently turned off in Store Settings.</p>
+      {% else %}
+        <p style="margin: 0; font-size: 13px; color: var(--muted);" id="push-status-text">
+          Active subscriptions on your account: <strong>{{ active_push_count }}</strong>.
+        </p>
+      {% endif %}
+    </div>
+    {% if push_configured and store_settings.eod_notify_push_enabled %}
+    <div style="display: flex; gap: 8px;">
+      <button type="button" class="button primary" id="btn-enable-push">Enable Push on This Device</button>
+      <button type="button" class="button" id="btn-disable-push" style="display:none;">Disable on This Device</button>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel" style="padding: 0; overflow: hidden;">
+  {% for item in page_obj %}
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line); {% if not item.is_read %}background: #f4fbf9;{% endif %}">
+    <div style="flex: 1; min-width: 240px;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        {% if not item.is_read %}<span class="badge badge-ok">New</span>{% endif %}
+        <strong style="font-size: 14.5px;">{{ item.title }}</strong>
+      </div>
+      <p style="margin: 6px 0 4px; font-size: 13.5px; color: var(--ink);">{{ item.body }}</p>
+      <div style="font-size: 12px; color: var(--muted);">{{ item.created_at|date:"Y-m-d H:i" }}</div>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <a class="button primary" href="{{ item.target_url }}">View Full Breakdown &rarr;</a>
+      {% if not item.is_read %}
+      <form method="post" action="{% url 'notification_mark_read' item.pk %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'notification_list' %}">
+        <button type="submit" class="button">Mark Read</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <div style="padding: 28px 20px; color: var(--muted);">No notifications yet. End-of-day sales summaries will appear here when a business day closes.</div>
+  {% endfor %}
+</section>
+
+{% if page_obj.has_other_pages %}
+<nav class="pagination" style="margin-top: 14px; display: flex; gap: 8px; align-items: center;">
+  {% if page_obj.has_previous %}<a class="button" href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+  <span style="font-size: 13px; color: var(--muted);">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a class="button" href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+
+{% if push_configured and store_settings.eod_notify_push_enabled %}
+<script>
+  (() => {
+    const publicKey = "{{ vapid_public_key|escapejs }}";
+    const enableBtn = document.getElementById("btn-enable-push");
+    const disableBtn = document.getElementById("btn-disable-push");
+    const statusText = document.getElementById("push-status-text");
+    if (!enableBtn || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      if (statusText) statusText.textContent = "Push notifications are not supported by this browser.";
+      if (enableBtn) enableBtn.style.display = "none";
+      return;
+    }
+
+    const csrfToken = () => {
+      const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : "";
+    };
+
+    const urlBase64ToUint8Array = (base64String) => {
+      const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+      const raw = atob(base64);
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    };
+
+    async function refreshState() {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        enableBtn.style.display = "none";
+        disableBtn.style.display = "inline-flex";
+        statusText.innerHTML = "Push alerts are <strong>enabled on this device</strong>.";
+      } else {
+        enableBtn.style.display = "inline-flex";
+        disableBtn.style.display = "none";
+      }
+    }
+
+    navigator.serviceWorker.register("/static/inventory/sw.js").then(refreshState).catch(() => {});
+
+    enableBtn.addEventListener("click", async () => {
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") {
+          alert("Notification permission was denied by your browser.");
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+        const res = await fetch("{% url 'api_push_subscribe' %}", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+          body: JSON.stringify(sub.toJSON()),
+        });
+        if (!res.ok) throw new Error("Server rejected subscription.");
+        refreshState();
+      } catch (err) {
+        alert("Could not enable push alerts: " + err.message);
+      }
+    });
+
+    disableBtn.addEventListener("click", async () => {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch("{% url 'api_push_unsubscribe' %}", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          await sub.unsubscribe();
+        }
+        refreshState();
+        statusText.textContent = "Push alerts disabled on this device.";
+      } catch (err) {
+        alert("Could not disable push alerts: " + err.message);
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

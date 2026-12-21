@@ -42,6 +42,23 @@
         {{ form.default_tax_rate.errors }}
       </label>
 
+      <div style="margin-top: 20px; border-top: 1px solid var(--line); padding-top: 18px;">
+        <h3 style="margin: 0 0 6px; font-size: 15px;">POS Stock Override (Inventory Sync)</h3>
+        <p style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">
+          Choose how POS handles items showing low or zero stock on the website while physical stock is being counted.
+          Overridden sales auto-reconcile to <strong>0</strong> (never negative) and are logged for audit.
+        </p>
+        <label>POS Stock Override Mode
+          {{ form.pos_stock_override_mode }}
+          {{ form.pos_stock_override_mode.errors }}
+        </label>
+        <ul style="margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 4px;">
+          <li><strong>Strict:</strong> Blocks any sale above recorded stock (recommended once inventory is synced).</li>
+          <li><strong>Require manager approval:</strong> Cashier sends one request for short items; manager approves from their phone or enters their personal PIN on the till.</li>
+          <li><strong>Allow cashier directly (audited):</strong> Use temporarily when no manager is available; shows a persistent warning on the Dashboard until switched back.</li>
+        </ul>
+      </div>
+
       <label>Receipt Header Text
         {{ form.receipt_header }}
         <small class="field-help">{{ form.receipt_header.help_text }}</small>
@@ -118,6 +135,51 @@
         <label>Auto-Backup Interval (Hours)
           {{ form.auto_backup_interval_hours }}
           {{ form.auto_backup_interval_hours.errors }}
+        </label>
+      </div>
+
+      <div style="margin-top: 30px; border-top: 1px solid var(--line); padding-top: 20px;">
+        <h3 style="margin-bottom: 10px;">End-of-Day Summary &amp; Notifications</h3>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; font-size: 12.5px;">
+          <span class="badge {% if smtp_configured %}badge-ok{% else %}badge-low{% endif %}">
+            SMTP Email: {% if smtp_configured %}Configured{% else %}Not configured (.env){% endif %}
+          </span>
+          <span class="badge {% if vapid_configured %}badge-ok{% else %}badge-low{% endif %}">
+            Web Push VAPID: {% if vapid_configured %}Configured{% else %}Not configured (.env){% endif %}
+          </span>
+        </div>
+
+        <label>Automatic End-of-Day Close
+          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
+            {{ form.eod_auto_close_enabled }} Auto-close the day and notify authorised staff if nobody closes manually
+          </span>
+          {{ form.eod_auto_close_enabled.errors }}
+        </label>
+
+        <label>Auto-Close Cutoff Time (Africa/Lagos)
+          {{ form.eod_auto_close_time }}
+          <small class="field-help">{{ form.eod_auto_close_time.help_text }}</small>
+          {{ form.eod_auto_close_time.errors }}
+        </label>
+
+        <label>Email Notifications
+          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
+            {{ form.eod_notify_email_enabled }} Send EOD summary emails to authorised staff with email addresses
+          </span>
+          {{ form.eod_notify_email_enabled.errors }}
+        </label>
+
+        <label>Browser / PWA Push Notifications
+          <span style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
+            {{ form.eod_notify_push_enabled }} Send push notifications to authorised staff who enabled alerts on their device
+          </span>
+          {{ form.eod_notify_push_enabled.errors }}
+        </label>
+
+        <label>Public Site Base URL (for Email Links)
+          {{ form.eod_site_base_url }}
+          <small class="field-help">{{ form.eod_site_base_url.help_text }}</small>
+          {{ form.eod_site_base_url.errors }}
         </label>
       </div>
 

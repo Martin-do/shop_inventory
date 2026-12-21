@@ -70,6 +70,19 @@ class GranularPermissionMiddleware:
             return self._can_enter_receipts(user)
         if url_name == "api_sync_offline":
             return has_access(user, "create_sale") or has_access(user, "sync_offline_sales")
+        if url_name in {"api_pos_override_request", "api_pos_override_status", "api_pos_override_cancel", "api_pos_override_pin"}:
+            return (
+                has_access(user, "create_sale")
+                or has_access(user, "sync_offline_sales")
+                or has_access(user, "override_insufficient_stock")
+            )
+        if url_name in {"api_pos_price_flag_create", "api_pos_price_flag_status", "api_pos_price_flag_cancel", "api_pos_price_flag_pin"}:
+            return (
+                has_access(user, "create_sale")
+                or has_access(user, "sync_offline_sales")
+                or has_access(user, "access_pos")
+                or has_access(user, "change_selling_price")
+            )
         if url_name in POS_LOOKUP_ENDPOINTS:
             # The checkout and receipt screens cannot work without looking products up, so
             # anyone allowed to sell or receive stock may read the catalogue.
@@ -77,6 +90,8 @@ class GranularPermissionMiddleware:
         if url_name in {"sale_list", "sale_detail", "sale_receipt"}:
             # The view itself limits which sales are visible.
             return any(has_access(user, code) for code in SALES_VIEW_PERMISSIONS)
+        if url_name in {"daily_close_list", "daily_close_detail"}:
+            return has_access(user, "view_daily_close") or has_access(user, "perform_daily_close")
         return has_access(user, codename)
 
     def _landing_page(self, user):

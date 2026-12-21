@@ -1,5 +1,7 @@
+import datetime
 from decimal import Decimal
 
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -20,9 +22,24 @@ class UserProfile(models.Model):
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_CASHIER)
+    approval_pin_hash = models.CharField(max_length=128, blank=True, default="")
 
     def __str__(self):
         return f"{self.user.username} - {self.get_role_display()}"
+
+    @property
+    def has_approval_pin(self):
+        return bool(self.approval_pin_hash)
+
+    def set_approval_pin(self, raw_pin):
+        clean = str(raw_pin or "").strip()
+        self.approval_pin_hash = make_password(clean) if clean else ""
+
+    def check_approval_pin(self, raw_pin):
+        clean = str(raw_pin or "").strip()
+        if not self.approval_pin_hash or not clean:
+            return False
+        return check_password(clean, self.approval_pin_hash)
 
 
 def get_user_role(user):
@@ -241,9 +258,24 @@ class Customer(models.Model):
 
 
 class StoreSettings(models.Model):
+    OVERRIDE_STRICT = "strict"
+    OVERRIDE_APPROVAL = "approval"
+    OVERRIDE_DIRECT = "direct"
+    POS_STOCK_OVERRIDE_CHOICES = [
+        (OVERRIDE_STRICT, "Strict — block sales above recorded stock"),
+        (OVERRIDE_APPROVAL, "Require manager approval (phone or PIN)"),
+        (OVERRIDE_DIRECT, "Allow cashier directly (audited)"),
+    ]
+
     store_name = models.CharField(max_length=150, default="My Shop")
     default_tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"), help_text="Default tax percentage")
     enable_tax = models.BooleanField(default=False)
+    pos_stock_override_mode = models.CharField(
+        max_length=20,
+        choices=POS_STOCK_OVERRIDE_CHOICES,
+        default=OVERRIDE_STRICT,
+        help_text="Controls whether POS sales can exceed recorded stock while inventory is being synced.",
+    )
     receipt_header = models.TextField(blank=True, help_text="Text shown at top of receipts")
     receipt_footer = models.TextField(blank=True, help_text="Text shown at bottom of receipts")
     store_logo = models.ImageField(upload_to="store/", blank=True, null=True, help_text="Store logo shown on receipts")
@@ -251,6 +283,28 @@ class StoreSettings(models.Model):
     google_service_account_json = models.TextField(blank=True, null=True, help_text="Paste Google Service Account credentials.json contents here")
     auto_backup_enabled = models.BooleanField(default=False)
     auto_backup_interval_hours = models.IntegerField(default=24)
+    eod_auto_close_enabled = models.BooleanField(
+        default=False,
+        help_text="Automatically generate and send the End-of-Day summary if nobody closes the day manually.",
+    )
+    eod_auto_close_time = models.TimeField(
+        default=datetime.time(21, 0),
+        help_text="Local shop time (Africa/Lagos) for automatic End-of-Day close.",
+    )
+    eod_notify_email_enabled = models.BooleanField(
+        default=False,
+        help_text="Send End-of-Day summary emails to authorised staff who have an email address.",
+    )
+    eod_notify_push_enabled = models.BooleanField(
+        default=True,
+        help_text="Send browser/PWA push notifications to authorised staff who enabled push alerts.",
+    )
+    eod_site_base_url = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Optional public URL (e.g. https://lekepee.com.ng) used for links in EOD emails and push alerts.",
+    )
 
     class Meta:
         verbose_name = "Store Settings"
@@ -391,3 +445,158 @@ class PriceEntryClaim(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="price_claims")
     session_key = models.CharField(max_length=64, db_index=True)
     expires_at = models.DateTimeField(db_index=True)
+
+
+class PosStockOverrideRequest(models.Model):
+    """Remote or PIN-approved request to sell short-stocked items on POS."""
+
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_USED = "used"
+    STATUS_EXPIRED = "expired"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_CANCELLED, "Cancelled"),
+        (STATUS_USED, "Used"),
+        (STATUS_EXPIRED, "Expired"),
+    ]
+
+    token = models.CharField(max_length=64, unique=True, db_index=True)
+    cashier = models.ForeignKey(User, related_name="pos_override_requests", on_delete=models.PROTECT)
+    items = models.JSONField(default=list)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    approval_method = models.CharField(max_length=24, blank=True)
+    decided_by = models.ForeignKey(User, related_name="pos_override_decisions", on_delete=models.PROTECT, null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=240, blank=True)
+    sale = models.ForeignKey(Sale, related_name="override_requests", on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Override {self.token[:8]} ({self.status}) by {self.cashier.username}"
+
+
+class PosPriceFlagRequest(models.Model):
+    """Remote or PIN-approved request from POS to update a product's selling price."""
+
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_EXPIRED = "expired"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_CANCELLED, "Cancelled"),
+        (STATUS_EXPIRED, "Expired"),
+    ]
+
+    token = models.CharField(max_length=64, unique=True, db_index=True)
+    cashier = models.ForeignKey(User, related_name="pos_price_flags", on_delete=models.PROTECT)
+    product = models.ForeignKey(Product, related_name="pos_price_flags", on_delete=models.PROTECT)
+    current_selling_price = models.DecimalField(max_digits=12, decimal_places=2)
+    current_pack_selling_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    suggested_selling_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    suggested_pack_selling_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    cashier_note = models.CharField(max_length=240, blank=True)
+    approved_selling_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    approved_pack_selling_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    approval_method = models.CharField(max_length=24, blank=True)
+    decided_by = models.ForeignKey(User, related_name="pos_price_flag_decisions", on_delete=models.PROTECT, null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=240, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Price flag {self.token[:8]} for {self.product.name} ({self.status})"
+
+
+class DailyClose(models.Model):
+    """Snapshot of a closed business day with optional cash-drawer reconciliation."""
+
+    TRIGGER_MANUAL = "manual"
+    TRIGGER_AUTO = "auto"
+    TRIGGER_CHOICES = [
+        (TRIGGER_MANUAL, "Manual close"),
+        (TRIGGER_AUTO, "Automatic cutoff"),
+    ]
+
+    business_date = models.DateField(unique=True, db_index=True)
+    trigger_mode = models.CharField(max_length=16, choices=TRIGGER_CHOICES, default=TRIGGER_MANUAL)
+    closed_at = models.DateTimeField(default=timezone.now)
+    closed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name="daily_closes")
+    closed_by_name = models.CharField(max_length=150, blank=True)
+
+    net_sales_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    gross_sales_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    discount_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    completed_sales_count = models.PositiveIntegerField(default=0)
+    items_sold_count = models.PositiveIntegerField(default=0)
+    reverted_sales_count = models.PositiveIntegerField(default=0)
+    reverted_sales_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    estimated_cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    estimated_profit_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+
+    counted_cash = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    cash_variance = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    snapshot_payload = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-business_date"]
+
+    def __str__(self):
+        return f"Daily Close {self.business_date} (₦{self.net_sales_total})"
+
+
+class StaffNotification(models.Model):
+    """In-app notification delivered to an authorised staff member."""
+
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_notifications")
+    category = models.CharField(max_length=32, default="daily_close", db_index=True)
+    title = models.CharField(max_length=180)
+    body = models.TextField()
+    target_url = models.CharField(max_length=255)
+    daily_close = models.ForeignKey(DailyClose, null=True, blank=True, on_delete=models.CASCADE, related_name="notifications")
+    metadata = models.JSONField(default=dict, blank=True)
+    is_read = models.BooleanField(default=False, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.recipient.username}: {self.title}"
+
+
+class WebPushSubscription(models.Model):
+    """Browser / PWA Push subscription belonging to a staff member."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="push_subscriptions")
+    endpoint = models.URLField(max_length=500, unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    user_agent = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"Push {self.user.username} ({'active' if self.is_active else 'inactive'})"

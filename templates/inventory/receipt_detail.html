@@ -18,11 +18,45 @@
       {% if receipt.invoice_reference %} · Invoice {{ receipt.invoice_reference }}{% endif %}
     </p>
   </div>
-  <div class="actions">
+  <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
     {% if receipt.status == "draft" %}
       <span class="badge">Draft</span>
+      {% if can_apply and lines %}
+      <form method="post" action="{% url 'stock_receipt_quick_apply' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Approve all entered lines and apply this receipt directly to live stock?');">
+        {% csrf_token %}
+        <button class="button primary" type="submit" {% if unpriced_products %}disabled title="Set selling prices for all products first"{% endif %}>Save &amp; Apply Directly</button>
+      </form>
+      {% endif %}
+      {% if can_receive_stock %}
+      <form method="post" action="{% url 'stock_receipt_submit' receipt.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <button class="button{% if not can_apply or not lines %} primary{% endif %}" type="submit">Submit for Approval</button>
+      </form>
+      <form method="post" action="{% url 'stock_receipt_discard' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Discard this draft receipt? This cannot be undone.');">
+        {% csrf_token %}
+        <button class="button" type="submit" style="border-color:var(--danger);color:var(--danger);">Discard draft</button>
+      </form>
+      {% endif %}
     {% elif receipt.status == "submitted" %}
       <span class="badge badge-low">Awaiting approval</span>
+      {% if can_apply and unapproved_count > 0 and not unpriced_products %}
+      <form method="post" action="{% url 'stock_receipt_quick_apply' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Approve all remaining lines and apply this receipt to live stock?');">
+        {% csrf_token %}
+        <button class="button primary" type="submit">Approve All &amp; Apply</button>
+      </form>
+      {% endif %}
+      {% if can_bulk_approve and approvable_priced_count > 0 %}
+      <form method="post" action="{% url 'stock_receipt_approve_all' receipt.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <button class="button" type="submit">Approve All Priced ({{ approvable_priced_count }})</button>
+      </form>
+      {% endif %}
+      {% if can_apply %}
+      <form method="post" action="{% url 'stock_receipt_apply' receipt.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <button class="button{% if not unapproved_count %} primary{% endif %}" type="submit" {% if unapproved_count %}disabled title="Approve every line first"{% endif %}>Apply Approved</button>
+      </form>
+      {% endif %}
     {% elif receipt.status == "applied" %}
       <span class="badge badge-ok">Applied</span>
     {% endif %}
@@ -152,11 +186,34 @@
 
 <section class="panel" style="padding:0;overflow-x:auto;">
   <table>
-    <thead><tr><th style="padding-left:20px;">Product</th><th>Entered</th><th>Approved</th><th>Status</th><th>Entered by</th><th style="padding-right:20px;">Action</th></tr></thead>
+    <thead><tr><th style="padding-left:20px;">Product</th><th>Price</th><th>Entered</th><th>Approved</th><th>Status</th><th>Entered by</th><th style="padding-right:20px;">Action</th></tr></thead>
     <tbody>
       {% for line in lines %}
       <tr>
         <td style="padding-left:20px;"><strong>{{ line.product.name }}</strong>{% if line.product.variant %} <span style="color:var(--muted);">({{ line.product.variant }})</span>{% endif %}<br><small>{% if line.product.barcode|slice:":7" == "MANUAL-" %}No physical barcode{% else %}{{ line.product.barcode }}{% endif %}</small></td>
+        <td>
+          <div class="receipt-price-cell" data-product-id="{{ line.product_id }}" data-unit-price="{{ line.product.selling_price }}" data-pack-price="{{ line.product.pack_selling_price|default_if_none:'' }}" data-units-per-pack="{{ line.product.units_per_pack|default_if_none:'' }}">
+            <span class="price-display">
+              {% if line.product.selling_price > 0 %}
+                <strong>₦{{ line.product.selling_price }}</strong>
+                {% if line.product.units_per_pack %}<br><small style="color:var(--muted);">Pack: ₦{{ line.product.effective_pack_selling_price }}</small>{% endif %}
+              {% else %}
+                <span class="badge badge-low">Needs price</span>
+              {% endif %}
+            </span>
+            {% if can_change_selling_price %}
+              <button type="button" class="link-button receipt-edit-price-btn" style="font-size:12px;margin-left:4px;">Edit</button>
+              <div class="receipt-inline-price-form" hidden style="margin-top:6px;display:none;gap:4px;flex-wrap:wrap;align-items:center;">
+                <input type="number" class="ip-unit" min="0.01" step="0.01" value="{% if line.product.selling_price > 0 %}{{ line.product.selling_price }}{% endif %}" placeholder="Unit ₦" style="width:82px;min-height:32px;height:32px;padding:3px 6px;font-size:12.5px;">
+                {% if line.product.units_per_pack %}
+                <input type="number" class="ip-pack" min="0.01" step="0.01" value="{{ line.product.pack_selling_price|default_if_none:'' }}" placeholder="Pack ₦" style="width:82px;min-height:32px;height:32px;padding:3px 6px;font-size:12.5px;">
+                {% endif %}
+                <button type="button" class="button primary ip-save" style="min-height:32px;padding:3px 9px;font-size:12px;">Save</button>
+                <button type="button" class="button ip-cancel" style="min-height:32px;padding:3px 8px;font-size:12px;">×</button>
+              </div>
+            {% endif %}
+          </div>
+        </td>
         <td>
           <strong>{{ line.quantity_received }} units</strong>
           {% if line.count_entry_mode == "packs" and line.units_per_pack_snapshot %}
@@ -175,9 +232,12 @@
             <button
               type="button"
               class="button receipt-edit-line"
+              data-product-id="{{ line.product_id }}"
               data-barcode="{{ line.product.barcode }}"
               data-name="{{ line.product.name }}"
               data-variant="{{ line.product.variant }}"
+              data-price="{{ line.product.selling_price }}"
+              data-pack-price="{{ line.product.pack_selling_price|default_if_none:'' }}"
               data-qty="{{ line.quantity_received }}"
               data-mode="{{ line.count_entry_mode }}"
               data-packs="{{ line.pack_count_entered|default_if_none:'' }}"
@@ -200,7 +260,7 @@
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="6" style="padding:24px 20px;color:var(--muted);">No delivered products added yet.</td></tr>
+      <tr><td colspan="7" style="padding:24px 20px;color:var(--muted);">No delivered products added yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -365,12 +425,73 @@
   const selectProduct = (product, existingEntry = null) => {
     selectedBarcode.value = product.barcode;
     input.value = "";
+    const canChangePrice = {{ can_change_selling_price|yesno:"true,false" }};
+    const unitPriceNum = Number(product.selling_price ?? product.price ?? 0);
     const label =
       product.name +
       (product.variant ? " (" + product.variant + ")" : "") +
       " · Current stock: " + (product.stock ?? 0) +
-      (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "");
-    found.textContent = existingEntry ? "Editing draft line: " + label : label;
+      (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "") +
+      (unitPriceNum > 0 ? " · Price: ₦" + unitPriceNum.toFixed(2) : " · Needs price");
+    found.replaceChildren();
+    const textSpan = document.createElement("span");
+    textSpan.textContent = existingEntry ? "Editing draft line: " + label : label;
+    found.appendChild(textSpan);
+    if (canChangePrice && product.id) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "link-button";
+      editBtn.style.cssText = "margin-left:10px;font-size:12.5px;";
+      editBtn.textContent = unitPriceNum > 0 ? "Edit price" : "Set price";
+      const editor = document.createElement("div");
+      editor.style.cssText = "display:none;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;";
+      const uIn = document.createElement("input");
+      uIn.type = "number"; uIn.min = "0.01"; uIn.step = "0.01"; uIn.placeholder = "Unit ₦";
+      uIn.value = unitPriceNum > 0 ? unitPriceNum.toFixed(2) : "";
+      uIn.style.cssText = "width:100px;min-height:34px;height:34px;padding:4px 8px;";
+      editor.appendChild(uIn);
+      let pIn = null;
+      if (product.units_per_pack) {
+        pIn = document.createElement("input");
+        pIn.type = "number"; pIn.min = "0.01"; pIn.step = "0.01"; pIn.placeholder = "Pack ₦";
+        pIn.value = product.pack_selling_price || "";
+        pIn.style.cssText = "width:105px;min-height:34px;height:34px;padding:4px 8px;";
+        editor.appendChild(pIn);
+      }
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button"; saveBtn.className = "button primary";
+      saveBtn.style.cssText = "min-height:34px;padding:4px 10px;font-size:12.5px;";
+      saveBtn.textContent = "Save price";
+      saveBtn.addEventListener("click", async () => {
+        const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+        const body = { selling_price: uIn.value.trim() };
+        if (pIn) body.pack_selling_price = pIn.value.trim();
+        const r = await fetch(`/api/products/${product.id}/quick-price/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify(body),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { alert(d.error || "Could not update price."); return; }
+        product.selling_price = d.selling_price;
+        product.price = d.selling_price;
+        product.pack_selling_price = d.pack_selling_price;
+        textSpan.textContent =
+          (existingEntry ? "Editing draft line: " : "") +
+          product.name + (product.variant ? " (" + product.variant + ")" : "") +
+          " · Current stock: " + (product.stock ?? 0) +
+          (product.units_per_pack ? " · " + product.units_per_pack + " units/pack" : "") +
+          " · Price: ₦" + Number(d.selling_price).toFixed(2);
+        editBtn.textContent = "Edit price";
+        editor.style.display = "none";
+      });
+      editor.appendChild(saveBtn);
+      editBtn.addEventListener("click", () => {
+        editor.style.display = editor.style.display === "none" ? "flex" : "none";
+        if (editor.style.display === "flex") uIn.focus();
+      });
+      found.append(editBtn, editor);
+    }
     found.style.display = "block";
     if (newCard) newCard.hidden = true;
     if (unitsPerPack) {
@@ -464,9 +585,12 @@
       cancelEditBtn.hidden = false;
       if (noteInput) noteInput.value = ds.note || "";
       const productData = {
+        id: ds.productId ? Number(ds.productId) : null,
         barcode: ds.barcode,
         name: ds.name,
         variant: ds.variant || "",
+        selling_price: ds.price || "0",
+        pack_selling_price: ds.packPrice || "",
         stock: Number(ds.stock || 0),
         units_per_pack: ds.unitsPerPack ? Number(ds.unitsPerPack) : null,
       };
@@ -575,6 +699,56 @@
     }
     if (!IE.validatePackCounter(form)) {
       event.preventDefault();
+    }
+  });
+})();
+</script>
+{% endif %}
+{% if can_change_selling_price %}
+<script>
+(() => {
+  const csrf = () => {
+    const input = document.querySelector("[name=csrfmiddlewaretoken]");
+    if (input && input.value) return input.value;
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  };
+  document.addEventListener("click", async (event) => {
+    const editBtn = event.target.closest(".receipt-edit-price-btn");
+    if (editBtn) {
+      const cell = editBtn.closest(".receipt-price-cell");
+      const form = cell?.querySelector(".receipt-inline-price-form");
+      if (form) {
+        const show = form.style.display !== "flex";
+        form.hidden = !show;
+        form.style.display = show ? "flex" : "none";
+        if (show) form.querySelector(".ip-unit")?.focus();
+      }
+      return;
+    }
+    const cancelBtn = event.target.closest(".ip-cancel");
+    if (cancelBtn) {
+      const form = cancelBtn.closest(".receipt-inline-price-form");
+      if (form) { form.hidden = true; form.style.display = "none"; }
+      return;
+    }
+    const saveBtn = event.target.closest(".ip-save");
+    if (saveBtn) {
+      const cell = saveBtn.closest(".receipt-price-cell");
+      const productId = cell?.dataset.productId;
+      const unitIn = cell?.querySelector(".ip-unit");
+      const packIn = cell?.querySelector(".ip-pack");
+      if (!productId || !unitIn) return;
+      const body = { selling_price: unitIn.value.trim() };
+      if (packIn) body.pack_selling_price = packIn.value.trim();
+      const res = await fetch(`/api/products/${productId}/quick-price/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.error || "Could not update price."); return; }
+      window.location.reload();
     }
   });
 })();

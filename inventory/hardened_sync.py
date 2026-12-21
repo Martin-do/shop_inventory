@@ -4,11 +4,22 @@ from functools import wraps
 
 from django.db import transaction
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .access_control import has_access, is_granularly_configured
 from .audit_signals import log_event
-from .models import AuditLog, Customer, Product, Sale, SaleItem, StockMovement, StoreSettings, UserProfile
+from .models import (
+    AuditLog,
+    Customer,
+    PosStockOverrideRequest,
+    Product,
+    Sale,
+    SaleItem,
+    StockMovement,
+    StoreSettings,
+    UserProfile,
+)
 
 
 def cashier_api_required(view_func):
@@ -139,14 +150,74 @@ def api_sync_offline(request):
                         "line_total": line_total,
                     })
 
+                settings = StoreSettings.get_solo()
+                shortfalls = []
                 for barcode, base_quantity in requested_base_units.items():
                     product = products[barcode]
                     available = product.stock_on_hand
                     if base_quantity > available:
+                        shortfalls.append({
+                            "product": product,
+                            "barcode": barcode,
+                            "name": product.name,
+                            "available": available,
+                            "requested": base_quantity,
+                            "shortfall": base_quantity - max(0, available),
+                        })
+
+                override_method = None
+                override_approver = None
+                override_req = None
+                if shortfalls:
+                    mode = settings.pos_stock_override_mode
+                    if mode == StoreSettings.OVERRIDE_STRICT:
+                        first = shortfalls[0]
                         raise ValueError(
-                            f"Insufficient stock for {product.name}. "
-                            f"Requested {base_quantity} base units; available {available}."
+                            f"Insufficient stock for {first['name']}. "
+                            f"Requested {first['requested']} base units; available {first['available']}."
                         )
+                    if mode == StoreSettings.OVERRIDE_DIRECT:
+                        if not sale_data.get("stock_override_confirmed"):
+                            raise ValueError("Insufficient stock. Confirm stock override to proceed.")
+                        if has_access(request.user, "override_insufficient_stock"):
+                            override_method = "direct_approver"
+                            override_approver = request.user
+                        else:
+                            override_method = "direct_unsupervised"
+                            override_approver = None
+                    elif mode == StoreSettings.OVERRIDE_APPROVAL:
+                        if has_access(request.user, "override_insufficient_stock") and sale_data.get("stock_override_confirmed"):
+                            override_method = "direct_approver"
+                            override_approver = request.user
+                        elif sale_data.get("override_token"):
+                            token = str(sale_data.get("override_token")).strip()
+                            override_req = (
+                                PosStockOverrideRequest.objects.select_for_update()
+                                .select_related("decided_by")
+                                .filter(token=token, cashier=request.user)
+                                .first()
+                            )
+                            if (
+                                not override_req
+                                or override_req.status != PosStockOverrideRequest.STATUS_APPROVED
+                                or override_req.sale_id is not None
+                                or override_req.expires_at <= timezone.now()
+                            ):
+                                raise ValueError("Manager approval token is invalid, expired, or already used.")
+                            approved_by_barcode = {
+                                entry.get("barcode"): int(entry.get("requested_base", 0) or 0)
+                                for entry in (override_req.items or [])
+                            }
+                            for item in shortfalls:
+                                if approved_by_barcode.get(item["barcode"], 0) < item["requested"]:
+                                    raise ValueError(
+                                        f"Approved override does not cover {item['name']} "
+                                        f"(requested {item['requested']} base units)."
+                                    )
+                            override_method = override_req.approval_method or "remote"
+                            override_approver = override_req.decided_by
+                        else:
+                            raise ValueError("Insufficient stock. Manager approval is required to override.")
 
                 discount_amount = _money(sale_data.get("discount_amount", 0), "discount amount")
                 if discount_amount < 0 or discount_amount > subtotal:
@@ -154,7 +225,6 @@ def api_sync_offline(request):
                 if discount_amount and not has_access(request.user, "apply_discount"):
                     raise ValueError("This account is not allowed to apply discounts.")
 
-                settings = StoreSettings.get_solo()
                 tax_rate = settings.default_tax_rate if settings.enable_tax else Decimal("0.00")
                 taxable_amount = subtotal - discount_amount
                 tax_amount = (taxable_amount * tax_rate / Decimal("100.00")).quantize(Decimal("0.01"))
@@ -181,6 +251,49 @@ def api_sync_offline(request):
                     tax_rate=tax_rate,
                     tax_amount=tax_amount,
                 )
+
+                if shortfalls:
+                    audit_items = []
+                    for item in shortfalls:
+                        StockMovement.objects.create(
+                            product=item["product"],
+                            actor=override_approver or request.user,
+                            movement_type=StockMovement.ADJUSTMENT,
+                            quantity=item["shortfall"],
+                            note=(
+                                f"POS stock override ({override_method}) — Sale #{sale.pk} | "
+                                f"Recorded {item['available']}, sold {item['requested']}"
+                            )[:240],
+                        )
+                        audit_items.append({
+                            "barcode": item["barcode"],
+                            "name": item["name"],
+                            "recorded_stock": item["available"],
+                            "sold_quantity": item["requested"],
+                            "shortfall": item["shortfall"],
+                        })
+                    if override_req:
+                        override_req.status = PosStockOverrideRequest.STATUS_USED
+                        override_req.sale = sale
+                        override_req.save(update_fields=["status", "sale"])
+                    override_actor = override_approver or request.user
+                    AuditLog.objects.create(
+                        actor=override_actor,
+                        actor_name=override_actor.get_full_name() or override_actor.username,
+                        action=AuditLog.ACTION_UPDATE,
+                        object_type="inventory.posstockoverride",
+                        object_id=str(sale.pk),
+                        object_label=sale.receipt_number or f"Sale #{sale.pk}",
+                        summary=f"POS stock override ({override_method}) on {sale.receipt_number or sale.pk}"[:240],
+                        metadata={
+                            "method": override_method,
+                            "cashier": request.user.username,
+                            "approver": override_approver.username if override_approver else None,
+                            "sale_id": sale.pk,
+                            "receipt_number": sale.receipt_number,
+                            "items": audit_items,
+                        },
+                    )
 
                 for line in lines:
                     product = line["product"]

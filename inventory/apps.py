@@ -18,6 +18,8 @@ class InventoryConfig(AppConfig):
         if os.environ.get('RUN_MAIN') == 'true' or 'runserver' not in sys.argv:
             thread = threading.Thread(target=self.start_background_backup_scheduler, daemon=True)
             thread.start()
+            eod_thread = threading.Thread(target=self.start_background_eod_scheduler, daemon=True)
+            eod_thread.start()
 
     def start_background_backup_scheduler(self):
         import time
@@ -43,3 +45,16 @@ class InventoryConfig(AppConfig):
                 pass
 
             time.sleep(3600)
+
+    def start_background_eod_scheduler(self):
+        import time
+        time.sleep(30)
+
+        while True:
+            try:
+                from .daily_close_service import run_due_auto_close
+                run_due_auto_close()
+            except Exception:
+                pass
+
+            time.sleep(300)

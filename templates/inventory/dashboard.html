@@ -17,6 +17,48 @@
   {% if can_view_valuation %}<article><span>₦{{ stock_value|intcomma }}</span><p>Stock value</p></article>{% endif %}
 </section>
 
+{% if pos_stock_override_mode == "direct" %}
+<section class="panel" style="border-color: var(--amber-line); background: var(--amber-tint); margin-bottom: 18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div>
+      <strong>Unsupervised POS stock override is ON.</strong>
+      <p style="margin:4px 0 0;font-size:13px;color:var(--muted);">Cashiers can currently sell items above recorded stock without manager approval. Every override is logged and auto-reconciled to 0. Switch back to Approval or Strict in Store Settings when ready.</p>
+    </div>
+    {% if perms.inventory.manage_store_settings or user.is_superuser %}<a class="button" href="{% url 'settings_dashboard' %}">Change mode</a>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if recent_pos_overrides %}
+<section class="panel" style="padding:0;overflow-x:auto;margin-bottom:18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 6px;gap:10px;flex-wrap:wrap;">
+    <div>
+      <h2 style="font-size:15px;margin:0;">Recent POS stock overrides (items to count)</h2>
+      <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted);">These items were sold above recorded website stock and auto-reconciled to 0. Count them in Stocktake so website balances match the shelf.</p>
+    </div>
+    {% if can_open_stocktakes %}<a class="button" href="{% url 'stocktake_list' %}">Open Stocktake</a>{% endif %}
+  </div>
+  <table>
+    <thead><tr><th style="padding-left:20px;">Time</th><th>Receipt</th><th>Method</th><th>Cashier / Approver</th><th style="padding-right:20px;">Short items</th></tr></thead>
+    <tbody>
+      {% for entry in recent_pos_overrides %}
+      <tr>
+        <td style="padding-left:20px;color:var(--muted);white-space:nowrap;">{{ entry.created_at|date:"M j, H:i" }}</td>
+        <td><strong>{{ entry.object_label }}</strong></td>
+        <td><span class="badge badge-low">{{ entry.metadata.method|default:"override" }}</span></td>
+        <td>{{ entry.metadata.cashier|default:"-" }}{% if entry.metadata.approver %} / <strong>{{ entry.metadata.approver }}</strong>{% else %} / <span style="color:var(--muted);">unsupervised</span>{% endif %}</td>
+        <td style="padding-right:20px;font-size:13px;">
+          {% for item in entry.metadata.items %}
+            <div>{{ item.name }}: recorded {{ item.recorded_stock }}, sold {{ item.sold_quantity }} (+{{ item.shortfall }} adj)</div>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if pending_stocktakes or pending_receipts %}
 <section class="panel" style="border-color: var(--amber-line); background: var(--amber-tint); margin-bottom: 18px;">
   <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">

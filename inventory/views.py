@@ -19,7 +19,7 @@ from .forms import (
     AddToCartForm, CheckoutForm, ProductForm, ReceiveStockForm,
     StoreSettingsForm, CustomerForm, CategoryForm, StaffForm
 )
-from .models import Product, Sale, SaleItem, StockMovement, StockReceipt, StockReceiptLine, Customer, StoreSettings, Category, BackupLog, UserProfile
+from .models import AuditLog, Product, Sale, SaleItem, StockMovement, StockReceipt, StockReceiptLine, Customer, StoreSettings, Category, BackupLog, UserProfile
 from .stocktake_models import StocktakeCount, StocktakeSession
 
 
@@ -209,6 +209,8 @@ def dashboard(request):
         "pending_stocktakes": pending_stocktakes,
         "pending_receipts": pending_receipts,
         "recent_movements": StockMovement.objects.select_related("product")[:8],
+        "pos_stock_override_mode": StoreSettings.get_solo().pos_stock_override_mode,
+        "recent_pos_overrides": AuditLog.objects.filter(object_type="inventory.posstockoverride").order_by("-created_at")[:10],
     }
     return render(request, "inventory/dashboard.html", context)
 
@@ -388,6 +390,17 @@ def pos(request):
         default_tax_rate = settings.default_tax_rate
         enable_tax = settings.enable_tax
 
+    from .pos_override_views import approvers_with_pin
+    from .pos_price_flag_views import price_approvers_with_pin
+
+    pin_approvers = [
+        {"id": u.pk, "label": u.get_full_name() or u.username}
+        for u in approvers_with_pin()
+    ]
+    price_pin_approvers = [
+        {"id": u.pk, "label": u.get_full_name() or u.username}
+        for u in price_approvers_with_pin()
+    ]
     context = {
         "lines": lines,
         "total": total,
@@ -397,6 +410,11 @@ def pos(request):
         "settings": settings,
         "default_tax_rate": default_tax_rate,
         "enable_tax": enable_tax,
+        "pos_stock_override_mode": settings.pos_stock_override_mode if settings else StoreSettings.OVERRIDE_STRICT,
+        "can_override_stock": has_access(request.user, "override_insufficient_stock"),
+        "can_change_selling_price": has_access(request.user, "change_selling_price"),
+        "pin_approvers": pin_approvers,
+        "price_pin_approvers": price_pin_approvers,
     }
     return render(request, "inventory/pos.html", context)
 
@@ -564,10 +582,22 @@ def sale_list(request):
     if status in (Sale.STATUS_COMPLETED, Sale.STATUS_REVERTED):
         sales = sales.filter(status=status)
 
+    date_str = request.GET.get("date", "").strip()
+    if date_str:
+        import datetime
+        from .daily_close_service import day_bounds
+        try:
+            selected_date = datetime.date.fromisoformat(date_str)
+            start_dt, end_dt = day_bounds(selected_date)
+            sales = sales.filter(created_at__gte=start_dt, created_at__lt=end_dt)
+        except ValueError:
+            date_str = ""
+
     paginator = Paginator(sales, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
     return render(request, "inventory/sale_list.html", {
         "page_obj": page_obj, "query": query, "selected_status": status,
+        "selected_date": date_str,
         "status_choices": Sale.STATUS_CHOICES,
         "can_view_all_sales": can_view_all_sales,
         "can_reverse_sale": can_reverse_sale,
@@ -657,11 +687,16 @@ def settings_dashboard(request):
         messages.success(request, "Store settings updated.")
         return redirect("settings_dashboard")
     
+    from django.conf import settings as django_settings
+    from .webpush_utils import is_webpush_configured
+
     backup_logs = BackupLog.objects.all()[:15]
     return render(request, "inventory/settings_dashboard.html", {
         "form": form,
         "settings": settings,
         "backup_logs": backup_logs,
+        "smtp_configured": bool(getattr(django_settings, "EMAIL_HOST", "")),
+        "vapid_configured": is_webpush_configured(),
     })
 
 

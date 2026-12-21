@@ -69,6 +69,7 @@ def stocktake_save_count(request, zone_id):
     payload = {
         "ok": True,
         "lookup": True,
+        "product_id": product.pk,
         "product": product.name,
         "variant": product.variant,
         "barcode": product.barcode,

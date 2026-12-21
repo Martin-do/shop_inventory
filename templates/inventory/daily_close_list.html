@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Close of Business{% endblock %}
+{% block content %}
+<section class="heading">
+  <div>
+    <h1>Close of Business</h1>
+    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">Daily sales summaries, cash reconciliation, and automatic End-of-Day snapshots.</p>
+  </div>
+  <div class="actions">
+    {% if can_view_notifications %}
+      <a class="button" href="{% url 'notification_list' %}">Notifications</a>
+    {% endif %}
+    <a class="button" href="{% url 'daily_close_detail' today.isoformat %}">Today's Breakdown</a>
+  </div>
+</section>
+
+<section class="panel" style="margin-bottom: 18px; {% if today_delta and today_delta.has_drift %}border-color: var(--amber-line); background: var(--amber-tint);{% endif %}">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+    <div>
+      <h2 style="margin: 0 0 4px;">Today — {{ today|date:"l, M j, Y" }}</h2>
+      <p style="margin: 0; font-size: 13px; color: var(--muted);">
+        {% if today_close %}
+          <span class="badge badge-ok">Closed</span>
+          {% if today_close.trigger_mode == 'auto' %}Auto-closed at cutoff{% else %}Closed by {{ today_close.closed_by_name|default:"staff" }}{% endif %}
+          at {{ today_close.closed_at|date:"H:i" }}.
+        {% else %}
+          <span class="badge badge-low">Open</span>
+          {% if store_settings.eod_auto_close_enabled %}
+            Auto-close scheduled for {{ store_settings.eod_auto_close_time|time:"H:i" }} (Africa/Lagos).
+          {% else %}
+            Live totals — close the day manually below to snapshot and notify authorised staff.
+          {% endif %}
+        {% endif %}
+      </p>
+    </div>
+    <a class="button primary" href="{% url 'daily_close_detail' today.isoformat %}">View Full Breakdown &rarr;</a>
+  </div>
+
+  {% if today_delta and today_delta.has_drift %}
+  <div style="margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: #fff; border: 1px solid var(--amber-line); font-size: 13px;">
+    <strong style="color: var(--amber);">Late or updated sales detected after close:</strong>
+    Live net sales are <strong>₦{{ today_delta.live_net_sales_total|floatformat:2|intcomma }}</strong>
+    (snapshot: ₦{{ today_close.net_sales_total|floatformat:2|intcomma }},
+    change: {% if today_delta.net_sales_delta >= 0 %}+{% endif %}₦{{ today_delta.net_sales_delta|floatformat:2|intcomma }}).
+    <a href="{% url 'daily_close_detail' today.isoformat %}" style="margin-left: 6px; font-weight: 600;">Review &amp; refresh snapshot &rarr;</a>
+  </div>
+  {% endif %}
+
+  <section class="stats" style="margin-bottom: {% if can_perform_close and not today_close %}18px{% else %}0{% endif %};">
+    <article><span>₦{{ today_breakdown.net_sales_total|floatformat:2|intcomma }}</span><p>Net sales</p></article>
+    <article><span>{{ today_breakdown.completed_sales_count|intcomma }}</span><p>Transactions</p></article>
+    <article><span>{{ today_breakdown.items_sold_count|intcomma }}</span><p>Items sold</p></article>
+    <article><span>{{ today_breakdown.reverted_sales_count|intcomma }}</span><p>Reverted (₦{{ today_breakdown.reverted_sales_total|floatformat:2|intcomma }})</p></article>
+  </section>
+
+  {% if can_perform_close and not today_close %}
+  <form method="post" action="{% url 'daily_close_submit' today.isoformat %}" style="border-top: 1px solid var(--line); padding-top: 14px; display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; align-items: end;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="close">
+    <label style="font-size: 13px; margin: 0;">Counted cash (optional, ₦)
+      <input type="number" step="0.01" min="0" name="counted_cash" placeholder="e.g. {{ today_breakdown.net_sales_total }}">
+    </label>
+    <label style="font-size: 13px; margin: 0;">Closing notes (optional)
+      <input type="text" name="notes" placeholder="Shift handover notes, till variance reason...">
+    </label>
+    <button type="submit" class="button primary" style="white-space: nowrap;">Close Today &amp; Notify</button>
+  </form>
+  {% endif %}
+</section>
+
+<form method="get" class="panel" style="display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-bottom: 18px;">
+  <label style="font-size: 13px; margin: 0; min-width: 200px;">Jump to any date
+    <input type="date" name="date" value="{{ today.isoformat }}">
+  </label>
+  <button type="submit" class="button">Open Day Breakdown</button>
+</form>
+
+<section class="panel" style="padding: 0; overflow-x: auto;">
+  <h2 style="font-size: 15px; padding: 18px 20px 6px; margin: 0;">Closed Days History</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="padding-left: 20px;">Date</th>
+        <th>Closed By</th>
+        <th>Net Sales</th>
+        <th>Transactions</th>
+        <th>Items</th>
+        <th>Reverted</th>
+        <th>Cash Variance</th>
+        {% if can_view_profit %}<th>Est. Profit</th>{% endif %}
+        <th style="padding-right: 20px;"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for close in page_obj %}
+      <tr>
+        <td style="padding-left: 20px; font-weight: 600;">{{ close.business_date|date:"Y-m-d" }} <span style="color: var(--muted); font-weight: 400; font-size: 12px;">({{ close.business_date|date:"D" }})</span></td>
+        <td>
+          {% if close.trigger_mode == 'auto' %}
+            <span class="badge badge-low">Auto</span>
+          {% else %}
+            {{ close.closed_by_name|default:"Staff" }}
+          {% endif %}
+        </td>
+        <td style="font-weight: 600;">₦{{ close.net_sales_total|floatformat:2|intcomma }}</td>
+        <td>{{ close.completed_sales_count|intcomma }}</td>
+        <td>{{ close.items_sold_count|intcomma }}</td>
+        <td style="color: {% if close.reverted_sales_count %}var(--danger){% else %}var(--muted){% endif %};">
+          {{ close.reverted_sales_count|intcomma }}{% if close.reverted_sales_count %} (₦{{ close.reverted_sales_total|floatformat:2|intcomma }}){% endif %}
+        </td>
+        <td>
+          {% if close.cash_variance is not None %}
+            <span style="color: {% if close.cash_variance < 0 %}var(--danger){% elif close.cash_variance > 0 %}var(--accent){% else %}var(--ink){% endif %}; font-weight: 600;">
+              {% if close.cash_variance > 0 %}+{% endif %}₦{{ close.cash_variance|floatformat:2|intcomma }}
+            </span>
+          {% else %}
+            <span style="color: var(--muted);">—</span>
+          {% endif %}
+        </td>
+        {% if can_view_profit %}
+        <td style="font-weight: 600; color: var(--accent);">₦{{ close.estimated_profit_total|floatformat:2|intcomma }}</td>
+        {% endif %}
+        <td style="padding-right: 20px; text-align: right;">
+          <a class="button" href="{% url 'daily_close_detail' close.business_date.isoformat %}">Breakdown</a>
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="{% if can_view_profit %}9{% else %}8{% endif %}" style="padding: 24px 20px; color: var(--muted);">No business days have been closed yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if page_obj.has_other_pages %}
+<nav class="pagination" style="margin-top: 14px; display: flex; gap: 8px; align-items: center;">
+  {% if page_obj.has_previous %}<a class="button" href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+  <span style="font-size: 13px; color: var(--muted);">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a class="button" href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

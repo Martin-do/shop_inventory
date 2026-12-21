@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import audit_views, granular_stocktake_views, price_entry_views, receipt_views, security_views, staff_access_views, stocktake_issues, views
+from . import audit_views, daily_close_views, granular_stocktake_views, pos_override_views, pos_price_flag_views, price_entry_views, receipt_views, security_views, staff_access_views, stocktake_issues, views
 from .hardened_sync import api_sync_offline
 
 
@@ -64,8 +64,18 @@ urlpatterns = [
     path("sales/<int:sale_id>/receipt/", views.sale_receipt, name="sale_receipt"),
     path("sales/<int:sale_id>/revert/", security_views.sale_revert, name="sale_revert"),
     path("reports/", security_views.reports, name="reports"),
+    path("reports/daily/", daily_close_views.daily_close_list, name="daily_close_list"),
+    path("reports/daily/<str:date_str>/", daily_close_views.daily_close_detail, name="daily_close_detail"),
+    path("reports/daily/<str:date_str>/close/", daily_close_views.daily_close_submit, name="daily_close_submit"),
+    path("reports/daily/<str:date_str>/export.csv", daily_close_views.daily_close_export_csv, name="daily_close_export_csv"),
     path("reports/products.csv", views.export_products_csv, name="export_products_csv"),
     path("reports/sales.csv", security_views.export_sales_csv, name="export_sales_csv"),
+    path("notifications/", daily_close_views.notification_list, name="notification_list"),
+    path("notifications/read-all/", daily_close_views.notification_mark_all_read, name="notification_mark_all_read"),
+    path("notifications/<int:pk>/read/", daily_close_views.notification_mark_read, name="notification_mark_read"),
+    path("api/notifications/summary/", daily_close_views.api_notifications_summary, name="api_notifications_summary"),
+    path("api/notifications/push/subscribe/", daily_close_views.api_push_subscribe, name="api_push_subscribe"),
+    path("api/notifications/push/unsubscribe/", daily_close_views.api_push_unsubscribe, name="api_push_unsubscribe"),
     path("history/", audit_views.audit_history, name="audit_history"),
     path("history/export.csv", audit_views.audit_export_csv, name="audit_export_csv"),
     path("history/<int:pk>/", audit_views.audit_detail, name="audit_detail"),
@@ -83,4 +93,17 @@ urlpatterns = [
     path("api/products/search/", security_views.api_product_search, name="api_product_search"),
     path("api/products/catalog/", security_views.api_active_catalog, name="api_active_catalog"),
     path("api/pos/sync-offline/", api_sync_offline, name="api_sync_offline"),
+    path("api/pos/overrides/request/", pos_override_views.api_pos_override_request, name="api_pos_override_request"),
+    path("api/pos/overrides/pending/", pos_override_views.api_pos_override_pending, name="api_pos_override_pending"),
+    path("api/pos/overrides/<str:token>/status/", pos_override_views.api_pos_override_status, name="api_pos_override_status"),
+    path("api/pos/overrides/<str:token>/cancel/", pos_override_views.api_pos_override_cancel, name="api_pos_override_cancel"),
+    path("api/pos/overrides/<str:token>/approve-pin/", pos_override_views.api_pos_override_pin, name="api_pos_override_pin"),
+    path("api/pos/overrides/<str:token>/decide/", pos_override_views.api_pos_override_decide, name="api_pos_override_decide"),
+    path("api/products/<int:pk>/quick-price/", pos_price_flag_views.api_product_quick_price, name="api_product_quick_price"),
+    path("api/pos/price-flags/request/", pos_price_flag_views.api_pos_price_flag_create, name="api_pos_price_flag_create"),
+    path("api/pos/price-flags/pending/", pos_price_flag_views.api_pos_price_flag_pending, name="api_pos_price_flag_pending"),
+    path("api/pos/price-flags/<str:token>/status/", pos_price_flag_views.api_pos_price_flag_status, name="api_pos_price_flag_status"),
+    path("api/pos/price-flags/<str:token>/cancel/", pos_price_flag_views.api_pos_price_flag_cancel, name="api_pos_price_flag_cancel"),
+    path("api/pos/price-flags/<str:token>/approve-pin/", pos_price_flag_views.api_pos_price_flag_pin, name="api_pos_price_flag_pin"),
+    path("api/pos/price-flags/<str:token>/decide/", pos_price_flag_views.api_pos_price_flag_decide, name="api_pos_price_flag_decide"),
 ]

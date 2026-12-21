@@ -14,6 +14,7 @@ PERMISSION_DESCRIPTIONS = {
     "view_own_sales": "Allows viewing receipts and transactions completed by this staff account.",
     "view_all_sales": "Allows viewing sales completed by every cashier, not only their own.",
     "reverse_sale": "Allows cancelling a completed sale and restoring its sold quantities to stock. A reason is required.",
+    "override_insufficient_stock": "Allows approving or performing POS sales above recorded stock when override mode is enabled.",
     "sync_offline_sales": "Allows transactions recorded offline to be submitted to the server when connectivity returns.",
     "view_products": "Allows opening the product catalogue and searching product records.",
     "create_products": "Allows adding new products to the catalogue outside a stocktake.",
@@ -52,6 +53,8 @@ PERMISSION_DESCRIPTIONS = {
     "edit_customers": "Allows changing customer contact details and notes.",
     "view_customer_history": "Allows viewing a customer's previous purchases and receipts.",
     "view_sales_reports": "Allows viewing sales summaries and operational report pages.",
+    "view_daily_close": "Allows viewing end-of-day sales summaries, full daily breakdowns, and receiving close-of-business notifications.",
+    "perform_daily_close": "Allows closing a business day, recording counted cash, and triggering end-of-day notifications.",
     "view_stock_valuation": "Allows seeing the monetary value of stock currently held by the shop.",
     "view_profit_information": "Allows seeing profit-related figures derived from selling and cost prices.",
     "export_sales": "Allows downloading sales records as a CSV file.",
@@ -70,6 +73,16 @@ PERMISSION_DESCRIPTIONS = {
 
 class StaffAccessForm(forms.ModelForm):
     password = forms.CharField(widget=forms.PasswordInput(), required=False, help_text="Leave blank to keep the current password.")
+    approval_pin = forms.CharField(
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password", "inputmode": "numeric", "placeholder": "4–8 characters"}),
+        required=False,
+        max_length=8,
+        help_text="Optional 4–8 character PIN for fast on-till stock override approval. Leave blank to keep the current PIN.",
+    )
+    clear_approval_pin = forms.BooleanField(
+        required=False,
+        label="Remove saved approval PIN",
+    )
     preset = forms.ChoiceField(
         choices=[(key, data["label"]) for key, data in PRESETS.items()],
         required=False,
@@ -200,6 +213,12 @@ class StaffAccessForm(forms.ModelForm):
                 raise forms.ValidationError("You cannot grant permissions that your own account does not possess.")
         return selected
 
+    def clean_approval_pin(self):
+        pin = (self.cleaned_data.get("approval_pin") or "").strip()
+        if pin and len(pin) < 4:
+            raise forms.ValidationError("Approval PIN must be between 4 and 8 characters.")
+        return pin
+
     def save(self, commit=True):
         creating = self.instance.pk is None
         user = super().save(commit=False)
@@ -211,7 +230,13 @@ class StaffAccessForm(forms.ModelForm):
         user.is_staff = user.is_superuser
         if commit:
             user.save()
-            UserProfile.objects.get_or_create(user=user)
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            if self.cleaned_data.get("clear_approval_pin"):
+                profile.set_approval_pin("")
+                profile.save(update_fields=["approval_pin_hash"])
+            elif self.cleaned_data.get("approval_pin"):
+                profile.set_approval_pin(self.cleaned_data["approval_pin"])
+                profile.save(update_fields=["approval_pin_hash"])
 
             if not self.can_assign_permissions:
                 if creating:

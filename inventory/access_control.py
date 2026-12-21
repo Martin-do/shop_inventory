@@ -13,6 +13,7 @@ PERMISSION_SECTIONS = {
         ("view_own_sales", "View own sales"),
         ("view_all_sales", "View all sales"),
         ("reverse_sale", "Reverse completed sales"),
+        ("override_insufficient_stock", "Approve POS insufficient-stock overrides"),
         ("sync_offline_sales", "Synchronise offline sales"),
     ],
     "Products": [
@@ -61,6 +62,8 @@ PERMISSION_SECTIONS = {
     ],
     "Reports": [
         ("view_sales_reports", "View sales reports"),
+        ("view_daily_close", "View & receive end-of-day sales summaries"),
+        ("perform_daily_close", "Close business day & reconcile cash"),
         ("view_stock_valuation", "View stock valuation"),
         ("view_profit_information", "View profit information"),
         ("export_sales", "Export sales"),
@@ -132,6 +135,7 @@ SENSITIVE_PERMISSIONS = {
     "delete_products", "bulk_approve_stock_receipts", "apply_stock_receipts",
     "view_profit_information", "approve_stocktake_counts", "merge_stocktake_duplicates",
     "apply_stocktakes", "cancel_stocktakes", "assign_permissions", "view_audit_history",
+    "override_insufficient_stock", "perform_daily_close",
 }
 
 URL_PERMISSION_MAP = {
@@ -151,11 +155,34 @@ URL_PERMISSION_MAP = {
     "sale_list": "view_own_sales", "sale_detail": "view_own_sales", "sale_receipt": "view_own_sales", "sale_revert": "reverse_sale",
     "customer_list": "view_customers", "customer_create": "create_customers", "customer_update": "edit_customers",
     "reports": "view_sales_reports", "export_sales_csv": "export_sales", "export_products_csv": "export_products",
+    "daily_close_list": "view_daily_close",
+    "daily_close_detail": "view_daily_close",
+    "daily_close_export_csv": "view_daily_close",
+    "daily_close_submit": "perform_daily_close",
+    "notification_list": "view_daily_close",
+    "notification_mark_read": "view_daily_close",
+    "notification_mark_all_read": "view_daily_close",
+    "api_notifications_summary": "view_daily_close",
+    "api_push_subscribe": "view_daily_close",
+    "api_push_unsubscribe": "view_daily_close",
     "audit_history": "view_audit_history", "audit_detail": "view_audit_history", "audit_export_csv": "export_audit_history",
     "settings_dashboard": "manage_store_settings", "trigger_manual_backup": "run_backups",
     "settings_staff_list": "view_staff", "settings_staff_create": "create_staff", "settings_staff_update": "edit_staff",
     "settings_category_list": "manage_categories", "settings_category_update": "manage_categories", "settings_category_delete": "manage_categories",
     "api_product_search": "view_products", "api_active_catalog": "view_products", "api_sync_offline": "sync_offline_sales",
+    "api_pos_override_request": "create_sale",
+    "api_pos_override_status": "create_sale",
+    "api_pos_override_cancel": "create_sale",
+    "api_pos_override_pin": "create_sale",
+    "api_pos_override_pending": "override_insufficient_stock",
+    "api_pos_override_decide": "override_insufficient_stock",
+    "api_product_quick_price": "change_selling_price",
+    "api_pos_price_flag_create": "create_sale",
+    "api_pos_price_flag_status": "create_sale",
+    "api_pos_price_flag_cancel": "create_sale",
+    "api_pos_price_flag_pin": "create_sale",
+    "api_pos_price_flag_pending": "change_selling_price",
+    "api_pos_price_flag_decide": "change_selling_price",
 }
 
 

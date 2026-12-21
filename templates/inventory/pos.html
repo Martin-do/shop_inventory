@@ -211,6 +211,11 @@
       </div>
     </div>
 
+    <div id="modal-override-warning" style="display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: var(--amber-tint); border: 1px solid var(--amber-line); font-size: 13px;">
+      <strong style="display: block; margin-bottom: 4px;">Stock override required for this sale</strong>
+      <div id="modal-override-items" style="color: var(--muted);"></div>
+    </div>
+
     <div style="display: flex; gap: 12px;">
       <button type="button" id="btn-modal-confirm" class="button primary wide">Confirm &amp; Submit</button>
       <button type="button" id="btn-modal-cancel" class="button wide">Cancel</button>
@@ -218,7 +223,89 @@
   </div>
 </div>
 
+<!-- Manager Remote / PIN Approval Modal -->
+<div id="override-approval-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(20,30,25,0.55); z-index: 1050; justify-content: center; align-items: center;">
+  <div style="background: var(--panel); padding: 26px; border-radius: var(--radius-lg); max-width: 460px; width: 92%; box-shadow: var(--shadow-lg); border: 1px solid var(--line);">
+    <h3 style="margin: 0 0 8px; font-size: 18px;">Manager approval needed</h3>
+    <p id="override-status-text" style="margin: 0 0 12px; font-size: 13.5px; color: var(--muted);">Waiting for manager approval on their device…</p>
+    <div id="override-modal-items" style="margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: var(--amber-tint); border: 1px solid var(--amber-line); font-size: 13px;"></div>
+
+    <details id="override-pin-details" style="margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafaf8;">
+      <summary style="cursor: pointer; font-weight: 600; font-size: 13.5px;">Manager here? Approve with PIN</summary>
+      <div style="display: grid; gap: 8px; margin-top: 10px;">
+        <label style="font-size: 13px;">Approving manager
+          <select id="override-pin-approver"></select>
+        </label>
+        <label style="font-size: 13px;">Approval PIN
+          <input id="override-pin-input" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Enter 4–8 character PIN">
+        </label>
+        <div id="override-pin-error" style="display: none; font-size: 12.5px; color: var(--danger); font-weight: 600;"></div>
+        <button type="button" id="btn-override-pin-submit" class="button primary">Approve with PIN</button>
+      </div>
+    </details>
+
+    <button type="button" id="btn-override-cancel" class="button wide">Cancel Request</button>
+  </div>
+</div>
+
+{{ pin_approvers|json_script:"pin-approvers-data" }}
+{{ price_pin_approvers|json_script:"price-pin-approvers-data" }}
+
+<!-- Price Flag / Quick Update Modal -->
+<div id="price-flag-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(20,30,25,0.55); z-index: 1060; justify-content: center; align-items: center;">
+  <div style="background: var(--panel); padding: 24px; border-radius: var(--radius-lg); max-width: 450px; width: 92%; box-shadow: var(--shadow-lg); border: 1px solid var(--line);">
+    <h3 id="pf-modal-title" style="margin: 0 0 6px; font-size: 18px;">Flag / Update Price</h3>
+    <p id="pf-modal-product" style="margin: 0 0 12px; font-size: 13.5px; color: var(--muted);"></p>
+
+    <div id="pf-entry-view" style="display: grid; gap: 10px;">
+      <label style="font-size: 13px;"><span id="pf-unit-label">Suggested unit price (₦)</span>
+        <input id="pf-unit-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 400">
+      </label>
+      <label id="pf-pack-wrap" style="font-size: 13px; display: none;"><span id="pf-pack-label">Suggested pack price (₦, optional)</span>
+        <input id="pf-pack-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Leave blank for unit × pack">
+      </label>
+      <label style="font-size: 13px;">Note <span style="color: var(--muted);">(optional)</span>
+        <input id="pf-note-input" maxlength="240" placeholder="e.g. Shelf tag says ₦400">
+      </label>
+      <div id="pf-entry-error" style="display: none; font-size: 12.5px; color: var(--danger); font-weight: 600;"></div>
+      <div style="display: flex; gap: 8px; margin-top: 4px;">
+        <button type="button" id="pf-submit-btn" class="button primary wide">Send to Manager</button>
+        <button type="button" id="pf-close-btn" class="button wide">Cancel</button>
+      </div>
+    </div>
+
+    <div id="pf-wait-view" style="display: none;">
+      <p id="pf-wait-status" style="margin: 0 0 12px; font-size: 13.5px; color: var(--muted);">Waiting for manager to update price on their device…</p>
+      <details id="pf-pin-details" style="margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafaf8;">
+        <summary style="cursor: pointer; font-weight: 600; font-size: 13.5px;">Manager here? Update with PIN</summary>
+        <div style="display: grid; gap: 8px; margin-top: 10px;">
+          <label style="font-size: 13px;">Approving manager
+            <select id="pf-pin-approver"></select>
+          </label>
+          <label style="font-size: 13px;">New unit price (₦)
+            <input id="pf-pin-unit" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 400">
+          </label>
+          <label id="pf-pin-pack-wrap" style="font-size: 13px; display: none;">New pack price (₦, optional)
+            <input id="pf-pin-pack" type="number" min="0.01" step="0.01" inputmode="decimal">
+          </label>
+          <label style="font-size: 13px;">Approval PIN
+            <input id="pf-pin-input" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="Enter 4–8 character PIN">
+          </label>
+          <div id="pf-pin-error" style="display: none; font-size: 12.5px; color: var(--danger); font-weight: 600;"></div>
+          <button type="button" id="pf-pin-submit-btn" class="button primary">Update with PIN</button>
+        </div>
+      </details>
+      <button type="button" id="pf-cancel-wait-btn" class="button wide">Cancel Request</button>
+    </div>
+  </div>
+</div>
+
 <script>
+  const POS_OVERRIDE_MODE = "{{ pos_stock_override_mode|escapejs }}";
+  const CAN_OVERRIDE_STOCK = {{ can_override_stock|yesno:"true,false" }};
+  const CAN_CHANGE_SELLING_PRICE = {{ can_change_selling_price|yesno:"true,false" }};
+  const PIN_APPROVERS = JSON.parse(document.getElementById("pin-approvers-data")?.textContent || "[]");
+  const PRICE_PIN_APPROVERS = JSON.parse(document.getElementById("price-pin-approvers-data")?.textContent || "[]");
   // Register Service Worker for offline capability
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/static/inventory/sw.js')
@@ -436,7 +523,7 @@
       return sum + cartBaseUnits(row);
     }, 0);
     const stock = item.stock !== undefined ? parseInt(item.stock, 10) : 999;
-    if (otherBase + newBase > stock) {
+    if (POS_OVERRIDE_MODE === "strict" && otherBase + newBase > stock) {
       alert(`Only ${stock} base units of ${item.name} are in stock.`);
       return;
     }
@@ -488,6 +575,12 @@
       const tr = document.createElement("tr");
       tr.style.fontSize = "15px";
 
+      const combinedForBarcode = baseUnitsInCartForBarcode(item.barcode);
+      const isShort = item.stock !== undefined && combinedForBarcode > item.stock;
+      const shortBadgeHtml = isShort
+        ? `<div style="margin-top:5px;"><span class="badge badge-low" style="font-size:11px;">Stock short: ${item.stock} on record, selling ${combinedForBarcode} · ${POS_OVERRIDE_MODE === "direct" || CAN_OVERRIDE_STOCK ? "Override logged" : "Needs manager approval"}</span></div>`
+        : '';
+
       tr.innerHTML = `
         <td style="width: 68px; vertical-align: middle; padding-left: 20px;">
           ${item.image_url ? `<img src="${esc(item.image_url)}" style="width: 52px; height: 52px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line);">` : `<div style="width: 52px; height: 52px; background: #f2f0e9; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: var(--muted); font-size: 22px; border: 1px solid var(--line);">📦</div>`}
@@ -497,6 +590,7 @@
           ${item.variant ? `<br><span style="font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--accent-tint); padding: 2px 7px; border-radius: 5px; display: inline-block; margin-top: 4px;">${esc(item.variant)}</span>` : ''}
           <br><small style="margin-top: 4px; font-size: 11.5px;">${esc(item.barcode)}</small>
           ${unitToggleHtml ? `<br>${unitToggleHtml}` : ''}
+          ${shortBadgeHtml}
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; vertical-align: middle; text-align: center;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
@@ -510,7 +604,10 @@
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--ink); vertical-align: middle;">₦${lineTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td style="vertical-align: middle; padding-right: 20px;">
-          <button type="button" class="link-button" onclick="removeFromCart(${index})">Remove</button>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <button type="button" class="link-button" onclick="removeFromCart(${index})">Remove</button>
+            <button type="button" class="link-button" style="font-size:12px;color:${unitPrice <= 0 ? 'var(--amber)' : 'var(--muted)'};font-weight:${unitPrice <= 0 ? '700' : '500'};" onclick="openPriceFlagModal(${index})">${unitPrice <= 0 ? 'Set price' : 'Flag price'}</button>
+          </div>
         </td>
       `;
       cartBody.appendChild(tr);
@@ -532,6 +629,22 @@
     }, 0);
   }
 
+  function getCartShortItems() {
+    const byBarcode = new Map();
+    localCart.forEach((item) => {
+      const prev = byBarcode.get(item.barcode) || { name: item.name, stock: item.stock, requested: 0 };
+      prev.requested += cartBaseUnits(item);
+      byBarcode.set(item.barcode, prev);
+    });
+    const short = [];
+    byBarcode.forEach((entry, barcode) => {
+      if (entry.stock !== undefined && entry.requested > entry.stock) {
+        short.push({ barcode, name: entry.name, stock: entry.stock, requested: entry.requested });
+      }
+    });
+    return short;
+  }
+
   function updateCartQty(index, delta) {
     if (index >= 0 && index < localCart.length) {
       const item = localCart[index];
@@ -539,7 +652,7 @@
       if (newQty <= 0) { removeFromCart(index); return; }
       const newBase = cartBaseUnits(item, newQty);
       const combinedBase = baseUnitsInCartForBarcode(item.barcode, index) + newBase;
-      if (item.stock !== undefined && combinedBase > item.stock) {
+      if (POS_OVERRIDE_MODE === "strict" && item.stock !== undefined && combinedBase > item.stock) {
         alert(`Only ${item.stock} base units of ${item.name} are in stock.`);
         return;
       }
@@ -568,7 +681,7 @@
     const item = localCart[index];
     const newBase = cartBaseUnits(item, parsed);
     const combinedBase = baseUnitsInCartForBarcode(item.barcode, index) + newBase;
-    if (item.stock !== undefined && combinedBase > item.stock) {
+    if (POS_OVERRIDE_MODE === "strict" && item.stock !== undefined && combinedBase > item.stock) {
       alert(`Only ${item.stock} base units of ${item.name} are in stock.`);
       renderCart();
       return;
@@ -656,7 +769,7 @@
     );
     const existingBase = existingIndex >= 0 ? cartBaseUnits(localCart[existingIndex]) : 0;
     const combinedBase = baseUnitsInCartForBarcode(product.barcode, existingIndex) + existingBase + baseQuantity;
-    if (combinedBase > stock) {
+    if (POS_OVERRIDE_MODE === "strict" && combinedBase > stock) {
       alert(`Only ${stock} base units of ${product.name} are in stock.`);
       return false;
     }
@@ -893,6 +1006,22 @@
     document.getElementById("modal-paid").innerText = "₦" + amountPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     document.getElementById("modal-change").innerText = changeDue < 0 ? "₦0.00" : "₦" + changeDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+    const shortItems = getCartShortItems();
+    const overrideWarn = document.getElementById("modal-override-warning");
+    const overrideItemsEl = document.getElementById("modal-override-items");
+    if (overrideWarn && overrideItemsEl) {
+      if (shortItems.length > 0) {
+        overrideItemsEl.innerHTML = shortItems.map(i => `<div>${esc(i.name)}: on record ${i.stock}, selling ${i.requested}</div>`).join("");
+        overrideWarn.style.display = "block";
+        btnModalConfirm.textContent = (POS_OVERRIDE_MODE === "approval" && !CAN_OVERRIDE_STOCK)
+          ? "Request Manager Approval"
+          : "Confirm Override & Complete Sale";
+      } else {
+        overrideWarn.style.display = "none";
+        btnModalConfirm.textContent = "Confirm & Submit";
+      }
+    }
+
     confirmModal.style.display = "flex";
   }
 
@@ -900,36 +1029,47 @@
     confirmModal.style.display = "none";
   });
 
-  btnModalConfirm.addEventListener("click", async () => {
-    confirmModal.style.display = "none";
+  let activeOverrideToken = null;
+  let overridePollTimer = null;
 
-    const subtotal = getCartSubtotal();
-    const discount = parseFloat(discountInput.value) || 0;
-    const taxRate = parseFloat(taxRateInput.value) || 0;
-    const amountPaid = parseFloat(amountPaidInput.value.replace(/,/g, "")) || 0;
-    const cashierName = document.getElementById("id_cashier_name").value || "{{ user.get_full_name|default:user.username }}";
-    const customerSelect = document.getElementById("id_customer");
-    const customerId = customerSelect.value ? parseInt(customerSelect.value) : null;
+  function stopOverridePolling() {
+    if (overridePollTimer) {
+      clearInterval(overridePollTimer);
+      overridePollTimer = null;
+    }
+  }
 
-    const tempReceipt = `OFFLINE-${Date.now()}-${Math.floor(Math.random()*1000)}`;
+  function closeOverrideModal() {
+    stopOverridePolling();
+    const modal = document.getElementById("override-approval-modal");
+    if (modal) modal.style.display = "none";
+    const pinInput = document.getElementById("override-pin-input");
+    if (pinInput) pinInput.value = "";
+    const pinError = document.getElementById("override-pin-error");
+    if (pinError) pinError.style.display = "none";
+    activeOverrideToken = null;
+  }
 
-    const salePayload = {
-      temp_receipt: tempReceipt,
-      cashier_name: cashierName,
-      customer_id: customerId,
-      discount_amount: discount,
-      tax_rate: taxRate,
-      amount_paid: amountPaid,
-      items: localCart.map(item => ({
-        barcode: item.barcode,
-        sale_unit: item.sale_unit || "unit",
-        sale_quantity: parseInt(item.quantity || 0, 10)
-      }))
-    };
+  function populatePinApprovers() {
+    const select = document.getElementById("override-pin-approver");
+    const details = document.getElementById("override-pin-details");
+    if (!select || !details) return;
+    select.replaceChildren();
+    if (!PIN_APPROVERS.length) {
+      details.style.display = "none";
+      return;
+    }
+    details.style.display = "block";
+    PIN_APPROVERS.forEach((a) => {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = a.label;
+      select.appendChild(opt);
+    });
+  }
 
-    // Attempt direct online checkout. Only a genuine network failure may fall
-    // through to the offline queue: a sale the server refused must be reported,
-    // never silently parked in this browser.
+  async function submitFinalSale(salePayload, context) {
+    const { subtotal, discount, taxRate, amountPaid } = context;
     if (navigator.onLine) {
       try {
         const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
@@ -974,9 +1114,17 @@
         alert("The server did not accept this sale. Please try again.");
         return;
       } catch (err) {
-        // Request never reached the server; queue it below.
+        if (salePayload.override_token || salePayload.stock_override_confirmed) {
+          alert("Network error while completing override sale. Please check connection and retry.");
+          return;
+        }
         console.warn("Network failure during checkout, queueing offline sale:", err);
       }
+    }
+
+    if (salePayload.override_token || salePayload.stock_override_confirmed) {
+      alert("Stock override sales require an active server connection.");
+      return;
     }
 
     // Queue Offline Sale locally
@@ -995,7 +1143,411 @@
     localCart = [];
     saveCartState();
     if (typeof playSound === 'function') playSound('success');
-    alert(`Transaction recorded offline! (Temp Receipt: ${tempReceipt}). It will automatically sync to the server when connected.`);
+    alert(`Transaction recorded offline! (Temp Receipt: ${salePayload.temp_receipt}). It will automatically sync to the server when connected.`);
+  }
+
+  function buildSaleContext() {
+    const subtotal = getCartSubtotal();
+    const discount = parseFloat(discountInput.value) || 0;
+    const taxRate = parseFloat(taxRateInput.value) || 0;
+    const amountPaid = parseFloat(amountPaidInput.value.replace(/,/g, "")) || 0;
+    const cashierName = document.getElementById("id_cashier_name").value || "{{ user.get_full_name|default:user.username }}";
+    const customerSelect = document.getElementById("id_customer");
+    const customerId = customerSelect.value ? parseInt(customerSelect.value) : null;
+    const tempReceipt = `OFFLINE-${Date.now()}-${Math.floor(Math.random()*1000)}`;
+    const salePayload = {
+      temp_receipt: tempReceipt,
+      cashier_name: cashierName,
+      customer_id: customerId,
+      discount_amount: discount,
+      tax_rate: taxRate,
+      amount_paid: amountPaid,
+      items: localCart.map(item => ({
+        barcode: item.barcode,
+        sale_unit: item.sale_unit || "unit",
+        sale_quantity: parseInt(item.quantity || 0, 10)
+      }))
+    };
+    return { salePayload, subtotal, discount, taxRate, amountPaid };
+  }
+
+  async function requestRemoteApproval(ctx, shortItems) {
+    if (!navigator.onLine) {
+      alert("Manager approval requires an active internet connection to the server.");
+      return;
+    }
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+    const modal = document.getElementById("override-approval-modal");
+    const statusText = document.getElementById("override-status-text");
+    const itemsEl = document.getElementById("override-modal-items");
+    const pinDetails = document.getElementById("override-pin-details");
+    const pinError = document.getElementById("override-pin-error");
+    if (pinError) pinError.style.display = "none";
+    if (pinDetails) pinDetails.open = false;
+    populatePinApprovers();
+    if (itemsEl) {
+      itemsEl.innerHTML = shortItems.map(i => `<div><strong>${esc(i.name)}</strong>: on record ${i.stock}, selling ${i.requested}</div>`).join("");
+    }
+    if (statusText) statusText.textContent = "Sending approval request to manager…";
+    if (modal) modal.style.display = "flex";
+
+    try {
+      const res = await fetch('/api/pos/overrides/request/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ items: ctx.salePayload.items })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        closeOverrideModal();
+        alert(data.error || "Could not create manager approval request.");
+        return;
+      }
+      activeOverrideToken = data.token;
+      if (statusText) statusText.textContent = "Waiting for manager approval on their device…";
+
+      stopOverridePolling();
+      overridePollTimer = setInterval(async () => {
+        if (!activeOverrideToken) return;
+        try {
+          const sr = await fetch(`/api/pos/overrides/${encodeURIComponent(activeOverrideToken)}/status/`, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+          });
+          if (!sr.ok) return;
+          const sd = await sr.json();
+          if (sd.status === "approved") {
+            const approvedToken = activeOverrideToken;
+            closeOverrideModal();
+            ctx.salePayload.override_token = approvedToken;
+            await submitFinalSale(ctx.salePayload, ctx);
+          } else if (sd.status === "rejected" || sd.status === "expired" || sd.status === "cancelled") {
+            closeOverrideModal();
+            alert(`Override request was ${sd.status}${sd.decision_note ? ': ' + sd.decision_note : '.'}`);
+          }
+        } catch (_) {}
+      }, 3000);
+    } catch (_) {
+      closeOverrideModal();
+      alert("Network error while contacting manager for approval.");
+    }
+  }
+
+  let pendingApprovalCtx = null;
+
+  btnModalConfirm.addEventListener("click", async () => {
+    confirmModal.style.display = "none";
+    const ctx = buildSaleContext();
+    const shortItems = getCartShortItems();
+    if (shortItems.length > 0) {
+      if (POS_OVERRIDE_MODE === "direct" || CAN_OVERRIDE_STOCK) {
+        ctx.salePayload.stock_override_confirmed = true;
+        await submitFinalSale(ctx.salePayload, ctx);
+        return;
+      }
+      if (POS_OVERRIDE_MODE === "approval") {
+        pendingApprovalCtx = ctx;
+        await requestRemoteApproval(ctx, shortItems);
+        return;
+      }
+    }
+    await submitFinalSale(ctx.salePayload, ctx);
+  });
+
+  const btnOverrideCancel = document.getElementById("btn-override-cancel");
+  if (btnOverrideCancel) {
+    btnOverrideCancel.addEventListener("click", async () => {
+      const token = activeOverrideToken;
+      closeOverrideModal();
+      pendingApprovalCtx = null;
+      if (token) {
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        fetch(`/api/pos/overrides/${encodeURIComponent(token)}/cancel/`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrfToken }
+        }).catch(() => {});
+      }
+    });
+  }
+
+  const btnOverridePinSubmit = document.getElementById("btn-override-pin-submit");
+  if (btnOverridePinSubmit) {
+    btnOverridePinSubmit.addEventListener("click", async () => {
+      if (!activeOverrideToken) return;
+      const approverId = document.getElementById("override-pin-approver")?.value || "";
+      const pinInput = document.getElementById("override-pin-input");
+      const pinError = document.getElementById("override-pin-error");
+      const pin = (pinInput?.value || "").trim();
+      if (!pin) {
+        if (pinError) { pinError.textContent = "Enter the manager approval PIN."; pinError.style.display = "block"; }
+        return;
+      }
+      const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+      try {
+        const res = await fetch(`/api/pos/overrides/${encodeURIComponent(activeOverrideToken)}/approve-pin/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+          body: JSON.stringify({ approver_id: approverId, pin })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (pinError) { pinError.textContent = data.error || "PIN approval failed."; pinError.style.display = "block"; }
+          if (pinInput) pinInput.select();
+          return;
+        }
+        const approvedToken = activeOverrideToken;
+        const ctx = pendingApprovalCtx;
+        pendingApprovalCtx = null;
+        closeOverrideModal();
+        if (ctx) {
+          ctx.salePayload.override_token = approvedToken;
+          await submitFinalSale(ctx.salePayload, ctx);
+        }
+      } catch (_) {
+        if (pinError) { pinError.textContent = "Network error while verifying PIN."; pinError.style.display = "block"; }
+      }
+    });
+  }
+
+  // --- PRICE FLAG / QUICK UPDATE WORKFLOW ---
+  let activePriceFlagToken = null;
+  let priceFlagPollTimer = null;
+  let activePriceFlagItem = null;
+
+  function stopPriceFlagPolling() {
+    if (priceFlagPollTimer) {
+      clearInterval(priceFlagPollTimer);
+      priceFlagPollTimer = null;
+    }
+  }
+
+  function closePriceFlagModal() {
+    stopPriceFlagPolling();
+    const modal = document.getElementById("price-flag-modal");
+    if (modal) modal.style.display = "none";
+    activePriceFlagToken = null;
+    activePriceFlagItem = null;
+    const pinInput = document.getElementById("pf-pin-input");
+    if (pinInput) pinInput.value = "";
+  }
+
+  function applyUpdatedPriceToCartAndCatalog(barcode, newUnitPrice, newPackPrice, effectivePackPrice) {
+    const unitNum = parseFloat(newUnitPrice);
+    const hasCustomPack = newPackPrice !== "" && newPackPrice !== null && newPackPrice !== undefined;
+    const effPackNum = effectivePackPrice !== null && effectivePackPrice !== undefined && effectivePackPrice !== ""
+      ? parseFloat(effectivePackPrice)
+      : null;
+
+    productCatalog.forEach((p) => {
+      if (p.barcode === barcode) {
+        p.price = unitNum;
+        if (p.units_per_pack && effPackNum !== null) p.pack_price = effPackNum;
+      }
+    });
+    saveCatalogState();
+
+    localCart.forEach((row) => {
+      if (row.barcode === barcode) {
+        row.unit_price = unitNum;
+        if (row.units_per_pack && effPackNum !== null) {
+          row.pack_price = effPackNum;
+        }
+        row.price = (row.sale_unit || "unit") === "pack" && row.pack_price ? row.pack_price : unitNum;
+      }
+    });
+    saveCartState();
+    if (typeof playSound === "function") playSound("success");
+  }
+
+  function openPriceFlagModal(index) {
+    const item = localCart[index];
+    if (!item) return;
+    activePriceFlagItem = item;
+    const { unitsPerPack, unitPrice, packPrice } = getCartItemPrices(item);
+
+    const modal = document.getElementById("price-flag-modal");
+    const title = document.getElementById("pf-modal-title");
+    const prodEl = document.getElementById("pf-modal-product");
+    const entryView = document.getElementById("pf-entry-view");
+    const waitView = document.getElementById("pf-wait-view");
+    const unitLabel = document.getElementById("pf-unit-label");
+    const unitInput = document.getElementById("pf-unit-input");
+    const packWrap = document.getElementById("pf-pack-wrap");
+    const packLabel = document.getElementById("pf-pack-label");
+    const packInput = document.getElementById("pf-pack-input");
+    const noteInput = document.getElementById("pf-note-input");
+    const entryError = document.getElementById("pf-entry-error");
+    const submitBtn = document.getElementById("pf-submit-btn");
+
+    if (entryError) entryError.style.display = "none";
+    if (noteInput) noteInput.value = "";
+    if (entryView) entryView.style.display = "grid";
+    if (waitView) waitView.style.display = "none";
+    if (title) title.textContent = CAN_CHANGE_SELLING_PRICE ? "Update Selling Price" : "Flag Price for Manager";
+    if (prodEl) {
+      prodEl.textContent = `${item.name}${item.variant ? " (" + item.variant + ")" : ""} · Currently ₦${unitPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}` +
+        (unitsPerPack >= 2 && packPrice ? ` / unit · ₦${packPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })} / pack (${unitsPerPack})` : "");
+    }
+    if (unitLabel) unitLabel.textContent = CAN_CHANGE_SELLING_PRICE ? "New unit price (₦)" : "Suggested unit price (₦, optional)";
+    if (unitInput) unitInput.value = unitPrice > 0 ? unitPrice.toFixed(2) : "";
+    if (packWrap) packWrap.style.display = unitsPerPack >= 2 ? "block" : "none";
+    if (packLabel) packLabel.textContent = CAN_CHANGE_SELLING_PRICE ? `New pack (${unitsPerPack}) price (₦, optional)` : `Suggested pack (${unitsPerPack}) price (₦, optional)`;
+    if (packInput) packInput.value = (unitsPerPack >= 2 && packPrice) ? packPrice.toFixed(2) : "";
+    if (submitBtn) submitBtn.textContent = CAN_CHANGE_SELLING_PRICE ? "Save Price Now" : "Send to Manager";
+    if (modal) modal.style.display = "flex";
+    setTimeout(() => unitInput?.focus(), 40);
+  }
+
+  document.getElementById("pf-close-btn")?.addEventListener("click", closePriceFlagModal);
+
+  document.getElementById("pf-submit-btn")?.addEventListener("click", async () => {
+    const item = activePriceFlagItem;
+    if (!item) return;
+    const unitInput = document.getElementById("pf-unit-input");
+    const packInput = document.getElementById("pf-pack-input");
+    const noteInput = document.getElementById("pf-note-input");
+    const entryError = document.getElementById("pf-entry-error");
+    const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+    const hasPack = parseInt(item.units_per_pack || 0, 10) >= 2;
+
+    if (entryError) entryError.style.display = "none";
+
+    // Manager / owner logged into POS updates immediately
+    if (CAN_CHANGE_SELLING_PRICE && item.id) {
+      const payload = { selling_price: unitInput?.value.trim() || "", note: noteInput?.value.trim() || "" };
+      if (hasPack) payload.pack_selling_price = packInput?.value.trim() || "";
+      try {
+        const res = await fetch(`/api/products/${item.id}/quick-price/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (entryError) { entryError.textContent = data.error || "Could not update price."; entryError.style.display = "block"; }
+          return;
+        }
+        applyUpdatedPriceToCartAndCatalog(item.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price);
+        closePriceFlagModal();
+      } catch (_) {
+        if (entryError) { entryError.textContent = "Network error while saving price."; entryError.style.display = "block"; }
+      }
+      return;
+    }
+
+    // Cashier sends remote price flag to manager
+    if (!navigator.onLine) {
+      if (entryError) { entryError.textContent = "Price flagging requires an active connection to the server."; entryError.style.display = "block"; }
+      return;
+    }
+    const payload = {
+      barcode: item.barcode,
+      suggested_selling_price: unitInput?.value.trim() || "",
+      note: noteInput?.value.trim() || "",
+    };
+    if (hasPack) payload.suggested_pack_selling_price = packInput?.value.trim() || "";
+    try {
+      const res = await fetch("/api/pos/price-flags/request/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        if (entryError) { entryError.textContent = data.error || "Could not send price flag."; entryError.style.display = "block"; }
+        return;
+      }
+      activePriceFlagToken = data.token;
+      document.getElementById("pf-entry-view").style.display = "none";
+      document.getElementById("pf-wait-view").style.display = "block";
+      const pinDetails = document.getElementById("pf-pin-details");
+      const pinSelect = document.getElementById("pf-pin-approver");
+      const pinUnit = document.getElementById("pf-pin-unit");
+      const pinPackWrap = document.getElementById("pf-pin-pack-wrap");
+      const pinPack = document.getElementById("pf-pin-pack");
+      const pinErr = document.getElementById("pf-pin-error");
+      if (pinErr) pinErr.style.display = "none";
+      if (pinUnit) pinUnit.value = unitInput?.value.trim() || "";
+      if (pinPackWrap) pinPackWrap.style.display = hasPack ? "block" : "none";
+      if (pinPack) pinPack.value = packInput?.value.trim() || "";
+      if (pinDetails && pinSelect) {
+        pinDetails.open = false;
+        pinSelect.replaceChildren();
+        if (!PRICE_PIN_APPROVERS.length) {
+          pinDetails.style.display = "none";
+        } else {
+          pinDetails.style.display = "block";
+          PRICE_PIN_APPROVERS.forEach((a) => {
+            const opt = document.createElement("option");
+            opt.value = a.id;
+            opt.textContent = a.label;
+            pinSelect.appendChild(opt);
+          });
+        }
+      }
+
+      stopPriceFlagPolling();
+      priceFlagPollTimer = setInterval(async () => {
+        if (!activePriceFlagToken) return;
+        try {
+          const sr = await fetch(`/api/pos/price-flags/${encodeURIComponent(activePriceFlagToken)}/status/`, {
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+          });
+          if (!sr.ok) return;
+          const sd = await sr.json();
+          if (sd.status === "approved") {
+            applyUpdatedPriceToCartAndCatalog(sd.barcode, sd.selling_price, sd.pack_selling_price, sd.effective_pack_selling_price);
+            closePriceFlagModal();
+          } else if (sd.status === "rejected" || sd.status === "expired" || sd.status === "cancelled") {
+            closePriceFlagModal();
+            alert(`Price flag was ${sd.status}${sd.decision_note ? ": " + sd.decision_note : "."}`);
+          }
+        } catch (_) {}
+      }, 3000);
+    } catch (_) {
+      if (entryError) { entryError.textContent = "Network error while sending price flag."; entryError.style.display = "block"; }
+    }
+  });
+
+  document.getElementById("pf-cancel-wait-btn")?.addEventListener("click", () => {
+    const token = activePriceFlagToken;
+    closePriceFlagModal();
+    if (token) {
+      const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+      fetch(`/api/pos/price-flags/${encodeURIComponent(token)}/cancel/`, {
+        method: "POST",
+        headers: { "X-CSRFToken": csrfToken },
+      }).catch(() => {});
+    }
+  });
+
+  document.getElementById("pf-pin-submit-btn")?.addEventListener("click", async () => {
+    if (!activePriceFlagToken || !activePriceFlagItem) return;
+    const approverId = document.getElementById("pf-pin-approver")?.value || "";
+    const pinUnit = document.getElementById("pf-pin-unit")?.value.trim() || "";
+    const pinPack = document.getElementById("pf-pin-pack")?.value.trim() || "";
+    const pinInput = document.getElementById("pf-pin-input");
+    const pinErr = document.getElementById("pf-pin-error");
+    const hasPack = parseInt(activePriceFlagItem.units_per_pack || 0, 10) >= 2;
+    const body = { approver_id: approverId, pin: (pinInput?.value || "").trim(), selling_price: pinUnit };
+    if (hasPack) body.pack_selling_price = pinPack;
+    const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+    try {
+      const res = await fetch(`/api/pos/price-flags/${encodeURIComponent(activePriceFlagToken)}/approve-pin/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (pinErr) { pinErr.textContent = data.error || "Could not update price with PIN."; pinErr.style.display = "block"; }
+        pinInput?.select();
+        return;
+      }
+      applyUpdatedPriceToCartAndCatalog(data.barcode, data.selling_price, data.pack_selling_price, data.effective_pack_selling_price);
+      closePriceFlagModal();
+    } catch (_) {
+      if (pinErr) { pinErr.textContent = "Network error while verifying PIN."; pinErr.style.display = "block"; }
+    }
   });
 
   // --- AUTOCOMPLETE SUGGESTIONS IN OFFLINE / ONLINE ---

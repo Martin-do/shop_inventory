@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #16231e; background: #f6f8f7; padding: 20px;">
+  <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #d9e2de; border-radius: 10px; padding: 24px;">
+    <h2 style="margin: 0 0 4px;">{{ store_name }} — Close of Business</h2>
+    <p style="margin: 0 0 18px; color: #5b6e66; font-size: 13px;">{{ date_label }} · {{ trigger_label }}</p>
+
+    <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 18px;">
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Net sales</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right; font-weight: 700;">₦{{ daily_close.net_sales_total|floatformat:2 }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Completed transactions</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">{{ daily_close.completed_sales_count }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Items sold</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">{{ daily_close.items_sold_count }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Discounts given</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">₦{{ daily_close.discount_total|floatformat:2 }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Tax collected</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">₦{{ daily_close.tax_total|floatformat:2 }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Reverted sales</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">{{ daily_close.reverted_sales_count }} (₦{{ daily_close.reverted_sales_total|floatformat:2 }})</td></tr>
+      {% if daily_close.counted_cash is not None %}
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Counted cash</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">₦{{ daily_close.counted_cash|floatformat:2 }} (Variance: ₦{{ daily_close.cash_variance|floatformat:2 }})</td></tr>
+      {% endif %}
+      {% if can_view_profit %}
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;">Estimated cost of goods</td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right;">₦{{ daily_close.estimated_cost_total|floatformat:2 }}</td></tr>
+      <tr><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef;"><strong>Estimated profit</strong></td><td style="padding: 8px 0; border-bottom: 1px solid #edf2ef; text-align: right; color: #0f766e; font-weight: 700;">₦{{ daily_close.estimated_profit_total|floatformat:2 }}</td></tr>
+      {% endif %}
+    </table>
+
+    {% if daily_close.notes %}
+    <p style="font-size: 13px; color: #40524b; background: #f6f8f7; padding: 10px 12px; border-radius: 6px; margin: 0 0 18px;">
+      <strong>Notes:</strong> {{ daily_close.notes }}
+    </p>
+    {% endif %}
+
+    <a href="{{ breakdown_url }}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 18px; border-radius: 8px;">View Full Sales Breakdown &rarr;</a>
+  </div>
+</body>
+</html>

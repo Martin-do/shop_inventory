@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Category, Product, Sale, SaleItem, StockMovement, UserProfile
+from .models import Category, DailyClose, Product, Sale, SaleItem, StaffNotification, StockMovement, UserProfile
 
 
 @admin.register(UserProfile)
@@ -38,3 +38,17 @@ class SaleItemInline(admin.TabularInline):
 class SaleAdmin(admin.ModelAdmin):
     list_display = ["id", "created_at", "cashier_name", "total", "amount_paid", "change_due"]
     inlines = [SaleItemInline]
+
+
+@admin.register(DailyClose)
+class DailyCloseAdmin(admin.ModelAdmin):
+    list_display = ["business_date", "trigger_mode", "net_sales_total", "completed_sales_count", "closed_by_name", "closed_at"]
+    list_filter = ["trigger_mode", "business_date"]
+    search_fields = ["closed_by_name", "notes"]
+
+
+@admin.register(StaffNotification)
+class StaffNotificationAdmin(admin.ModelAdmin):
+    list_display = ["title", "recipient", "category", "is_read", "created_at"]
+    list_filter = ["category", "is_read", "created_at"]
+    search_fields = ["title", "recipient__username"]
