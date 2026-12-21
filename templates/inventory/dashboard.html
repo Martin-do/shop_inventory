@@ -1,18 +1,58 @@
 {% extends "base.html" %}
 {% load humanize %}
 {% block title %}Dashboard{% endblock %}
+{% block extra_head %}
+<style>
+  .dash-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 760px) {
+    .dash-heading {
+      flex-direction: row !important;
+      align-items: center !important;
+    }
+    .dash-table thead { display: none; }
+    .dash-table,
+    .dash-table tbody,
+    .dash-table tr,
+    .dash-table td { display: block; width: 100%; box-sizing: border-box; }
+    .dash-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 3px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    .dash-table tr:last-child { border-bottom: 0; }
+    .dash-table td { border: 0; padding: 0 !important; font-size: 12.5px; }
+    .dash-ov-receipt { grid-column: 1; grid-row: 1; font-size: 13px; }
+    .dash-ov-method { grid-column: 2; grid-row: 1; justify-self: end; }
+    .dash-ov-meta { grid-column: 1 / -1; grid-row: 2; color: var(--muted); font-size: 12px; }
+    .dash-ov-items { grid-column: 1 / -1; grid-row: 3; font-size: 12px; color: var(--ink); line-height: 1.35; }
+    .dash-mv-prod { grid-column: 1; grid-row: 1; font-size: 13px; }
+    .dash-mv-qty { grid-column: 2; grid-row: 1; justify-self: end; font-size: 13.5px; }
+    .dash-mv-meta { grid-column: 1 / -1; grid-row: 2; color: var(--muted); font-size: 11.5px; }
+    .dash-hide-mob { display: none !important; }
+  }
+</style>
+{% endblock %}
 {% block content %}
-<section class="heading">
+<section class="dash-heading">
   <div>
-    <h1>Dashboard</h1>
-    <p style="margin: 4px 0 0; font-size: 13px; color: var(--muted);">{% now "l, N j" %}</p>
+    <h1 style="margin:0;font-size:21px;">Dashboard</h1>
+    <p style="margin: 2px 0 0; font-size: 12.5px; color: var(--muted);">{% now "l, N j" %}</p>
   </div>
-  <a class="button primary" href="{% url 'pos' %}">Open POS</a>
+  <a class="button primary" href="{% url 'pos' %}" style="white-space:nowrap;">Open POS</a>
 </section>
 
-<section class="stats">
+<section class="stats-strip">
   <article><span>{{ product_count }}</span><p>Products</p></article>
-  <article style="{% if low_stock_count %}background: var(--amber-tint); border-color: var(--amber-line);{% endif %}"><span style="{% if low_stock_count %}color: var(--amber);{% endif %}">{{ low_stock_count }}</span><p>Low stock</p></article>
+  <article class="{% if low_stock_count %}is-amber{% endif %}"><span style="{% if low_stock_count %}color: var(--amber);{% endif %}">{{ low_stock_count }}</span><p>Low stock</p></article>
   <article><span>{{ sale_count }}</span><p>Sales</p></article>
   {% if can_view_valuation %}<article><span>₦{{ stock_value|intcomma }}</span><p>Stock value</p></article>{% endif %}
 </section>
@@ -38,18 +78,18 @@
     </div>
     {% if can_open_stocktakes %}<a class="button" href="{% url 'stocktake_list' %}">Open Stocktake</a>{% endif %}
   </div>
-  <table>
+  <table class="dash-table">
     <thead><tr><th style="padding-left:20px;">Time</th><th>Receipt</th><th>Method</th><th>Cashier / Approver</th><th style="padding-right:20px;">Short items</th></tr></thead>
     <tbody>
       {% for entry in recent_pos_overrides %}
       <tr>
-        <td style="padding-left:20px;color:var(--muted);white-space:nowrap;">{{ entry.created_at|date:"M j, H:i" }}</td>
-        <td><strong>{{ entry.object_label }}</strong></td>
-        <td><span class="badge badge-low">{{ entry.metadata.method|default:"override" }}</span></td>
-        <td>{{ entry.metadata.cashier|default:"-" }}{% if entry.metadata.approver %} / <strong>{{ entry.metadata.approver }}</strong>{% else %} / <span style="color:var(--muted);">unsupervised</span>{% endif %}</td>
-        <td style="padding-right:20px;font-size:13px;">
+        <td class="dash-hide-mob" style="padding-left:20px;color:var(--muted);white-space:nowrap;">{{ entry.created_at|date:"M j, H:i" }}</td>
+        <td class="dash-ov-receipt"><strong>{{ entry.object_label }}</strong></td>
+        <td class="dash-ov-method"><span class="badge badge-low">{{ entry.metadata.method|default:"override" }}</span></td>
+        <td class="dash-ov-meta">{{ entry.created_at|date:"M j, H:i" }} · {{ entry.metadata.cashier|default:"-" }}{% if entry.metadata.approver %} / <strong>{{ entry.metadata.approver }}</strong>{% else %} / <span style="color:var(--muted);">unsupervised</span>{% endif %}</td>
+        <td class="dash-ov-items" style="padding-right:20px;font-size:13px;">
           {% for item in entry.metadata.items %}
-            <div>{{ item.name }}: recorded {{ item.recorded_stock }}, sold {{ item.sold_quantity }} (+{{ item.shortfall }} adj)</div>
+            <div>{{ item.name }}: rec {{ item.recorded_stock }}, sold {{ item.sold_quantity }} (+{{ item.shortfall }} adj)</div>
           {% endfor %}
         </td>
       </tr>
@@ -109,16 +149,16 @@
 {% if perms.inventory.view_stock_movements %}
 <section class="panel" style="padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch;">
   <h2 style="font-size: 15px; padding: 18px 20px 4px;">Recent Stock Movements</h2>
-  <table>
+  <table class="dash-table">
     <thead><tr><th style="padding-left: 20px;">Time</th><th>Product</th><th>Type</th><th>Qty</th><th style="padding-right: 20px;">Note</th></tr></thead>
     <tbody>
       {% for movement in recent_movements %}
         <tr>
-          <td style="padding-left: 20px; color: var(--muted);">{{ movement.created_at|date:"M j, H:i" }}</td>
-          <td style="font-weight: 500;">{{ movement.product.name }}</td>
-          <td>{{ movement.get_movement_type_display }}</td>
-          <td style="font-family: var(--font-display); font-weight: 600;{% if movement.quantity < 0 %} color: var(--danger);{% else %} color: var(--accent);{% endif %}">{{ movement.quantity|stringformat:"+d" }}</td>
-          <td style="padding-right: 20px; color: var(--muted);">{{ movement.note }}</td>
+          <td class="dash-hide-mob" style="padding-left: 20px; color: var(--muted);">{{ movement.created_at|date:"M j, H:i" }}</td>
+          <td class="dash-mv-prod" style="font-weight: 500;">{{ movement.product.name }}</td>
+          <td class="dash-mv-meta">{{ movement.created_at|date:"M j, H:i" }} · {{ movement.get_movement_type_display }}{% if movement.note %} · {{ movement.note }}{% endif %}</td>
+          <td class="dash-mv-qty" style="font-family: var(--font-display); font-weight: 600;{% if movement.quantity < 0 %} color: var(--danger);{% else %} color: var(--accent);{% endif %}">{{ movement.quantity|stringformat:"+d" }}</td>
+          <td class="dash-hide-mob" style="padding-right: 20px; color: var(--muted);">{{ movement.note }}</td>
         </tr>
       {% empty %}
         <tr><td colspan="5" style="padding: 24px 20px; color: var(--muted);">No stock movements yet.</td></tr>

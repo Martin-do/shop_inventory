@@ -1,6 +1,21 @@
 {% extends "base.html" %}
 {% load humanize %}
 {% block title %}Daily Sales Breakdown — {{ business_date|date:"Y-m-d" }}{% endblock %}
+{% block extra_head %}
+<style>
+  .dc-recon-form {
+    display: grid;
+    grid-template-columns: 1fr 2fr auto;
+    gap: 12px;
+    align-items: end;
+  }
+  @media (max-width: 720px) {
+    .dc-recon-form {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <section class="heading">
   <div>
@@ -51,18 +66,18 @@
 </section>
 {% endif %}
 
-<section class="stats" style="margin-bottom: 18px;">
-  <article><span>₦{{ breakdown.net_sales_total|floatformat:2|intcomma }}</span><p>Net sales{% if breakdown.vs_previous_day_pct is not None %} · <strong style="color: {% if breakdown.vs_previous_day_pct >= 0 %}var(--accent){% else %}var(--danger){% endif %};">{% if breakdown.vs_previous_day_pct >= 0 %}+{% endif %}{{ breakdown.vs_previous_day_pct }}% vs prev day</strong>{% endif %}</p></article>
-  <article><span>{{ breakdown.completed_sales_count|intcomma }}</span><p>Completed transactions</p></article>
-  <article><span>₦{{ breakdown.avg_basket_value|floatformat:2|intcomma }}</span><p>Avg basket ({{ breakdown.avg_items_per_tx }} items/tx)</p></article>
+<section class="stats-strip cols-5">
+  <article><span>₦{{ breakdown.net_sales_total|floatformat:2|intcomma }}</span><p>Net sales{% if breakdown.vs_previous_day_pct is not None %} · <strong style="color: {% if breakdown.vs_previous_day_pct >= 0 %}var(--accent){% else %}var(--danger){% endif %};">{% if breakdown.vs_previous_day_pct >= 0 %}+{% endif %}{{ breakdown.vs_previous_day_pct }}% vs prev</strong>{% endif %}</p></article>
+  <article><span>{{ breakdown.completed_sales_count|intcomma }}</span><p>Completed tx</p></article>
+  <article><span>₦{{ breakdown.avg_basket_value|floatformat:2|intcomma }}</span><p>Avg basket ({{ breakdown.avg_items_per_tx }}/tx)</p></article>
   <article><span>{{ breakdown.items_sold_count|intcomma }}</span><p>Items sold</p></article>
-  <article><span>₦{{ breakdown.discount_total|floatformat:2|intcomma }}</span><p>Discounts given</p></article>
+  <article><span>₦{{ breakdown.discount_total|floatformat:2|intcomma }}</span><p>Discounts</p></article>
   <article><span>₦{{ breakdown.tax_total|floatformat:2|intcomma }}</span><p>Tax collected</p></article>
   <article><span>{{ breakdown.reverted_sales_count|intcomma }}</span><p>Reverted (₦{{ breakdown.reverted_sales_total|floatformat:2|intcomma }})</p></article>
   <article><span>{% if breakdown.peak_hour %}{{ breakdown.peak_hour.label }}{% else %}—{% endif %}</span><p>Peak hour{% if breakdown.peak_hour %} (₦{{ breakdown.peak_hour.net_total|floatformat:0|intcomma }}){% endif %}</p></article>
   {% if can_view_profit %}
-  <article><span>₦{{ breakdown.estimated_cost_total|floatformat:2|intcomma }}</span><p>Est. cost of goods</p></article>
-  <article style="background: #f4fbf9; border-color: #ccece6;"><span style="color: var(--accent);">₦{{ breakdown.estimated_profit_total|floatformat:2|intcomma }}</span><p>Est. profit</p></article>
+  <article><span>₦{{ breakdown.estimated_cost_total|floatformat:2|intcomma }}</span><p>Est. cost</p></article>
+  <article class="is-accent"><span style="color: var(--accent);">₦{{ breakdown.estimated_profit_total|floatformat:2|intcomma }}</span><p>Est. profit</p></article>
   {% endif %}
 </section>
 
@@ -89,7 +104,7 @@
   {% endif %}
 
   {% if can_perform_close %}
-  <form method="post" action="{% url 'daily_close_submit' business_date.isoformat %}" style="display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; align-items: end; {% if daily_close %}border-top: 1px solid var(--line); padding-top: 12px;{% endif %}">
+  <form method="post" action="{% url 'daily_close_submit' business_date.isoformat %}" class="dc-recon-form" style="{% if daily_close %}border-top: 1px solid var(--line); padding-top: 12px;{% endif %}">
     {% csrf_token %}
     <input type="hidden" name="action" value="{% if daily_close %}update_reconciliation{% else %}close{% endif %}">
     <label style="font-size: 13px; margin: 0;">Counted cash (₦)
