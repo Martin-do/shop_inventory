@@ -1,6 +1,43 @@
 {% extends "base.html" %}
 {% block title %}POS{% endblock %}
 {% block page_class %}page-pos{% endblock %}
+{% block extra_head %}
+<style>
+  .cart-qty-input {
+    width: 84px;
+    height: 42px;
+    min-height: 42px;
+    padding: 4px 6px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--ink);
+    background: transparent;
+    border: 0;
+    border-bottom: 2px dashed var(--line-strong);
+    border-radius: 6px 6px 0 0;
+    box-shadow: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+    -moz-appearance: textfield;
+  }
+  .cart-qty-input::-webkit-outer-spin-button,
+  .cart-qty-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .cart-qty-input:hover {
+    background: var(--accent-tint);
+    border-bottom: 2px solid var(--accent);
+  }
+  .cart-qty-input:focus {
+    outline: none;
+    background: var(--accent-tint);
+    border-bottom: 2px solid var(--accent);
+    box-shadow: none;
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div id="network-status-bar" style="padding: 12px 18px; background: var(--accent-tint); border: 1px solid #cde4dc; border-radius: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; font-size: 14px;">
   <div>
@@ -463,12 +500,12 @@
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; vertical-align: middle; text-align: center;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
-            <button type="button" class="button" style="width: 36px; height: 36px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, -1)" aria-label="Decrease quantity">-</button>
+            <button type="button" class="button" style="width: 38px; height: 38px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, -1)" aria-label="Decrease quantity">-</button>
             <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
-              <input type="number" class="cart-qty-input" min="1" max="9999" step="1" inputmode="numeric" value="${saleQuantity}" aria-label="Quantity for ${esc(item.name)}" style="width: 66px; height: 36px; min-height: 36px; padding: 4px 6px; text-align: center; font-family: var(--font-display); font-size: 16px; font-weight: 700; border-radius: 9px;" onchange="setCartQty(${index}, this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();barcodeInput.focus();}">
+              <input type="number" class="cart-qty-input" min="1" max="9999" step="1" inputmode="numeric" value="${saleQuantity}" aria-label="Quantity for ${esc(item.name)}" onchange="setCartQty(${index}, this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();barcodeInput.focus();}">
               <small style="font-size: 10.5px; color: var(--muted); font-weight: 600; line-height: 1.1;">${saleUnit === "pack" ? (saleQuantity === 1 ? "pack" : "packs") + ` · ${baseQuantity} pcs` : (saleQuantity === 1 ? "unit" : "units")}</small>
             </div>
-            <button type="button" class="button" style="width: 36px; height: 36px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, 1)" aria-label="Increase quantity">+</button>
+            <button type="button" class="button" style="width: 38px; height: 38px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, 1)" aria-label="Increase quantity">+</button>
           </div>
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--ink); vertical-align: middle;">₦${lineTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
