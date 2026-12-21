@@ -73,7 +73,7 @@
       <button class="button primary" type="submit">Add</button>
     </form>
 
-    <section class="panel" style="padding: 0; overflow: hidden;">
+    <section class="panel" style="padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch;">
       <table class="cart">
         <thead><tr><th style="padding: 14px 16px 14px 20px;">Image</th><th>Item</th><th style="text-align: center;">Qty</th><th>Total</th><th style="padding-right: 20px;"></th></tr></thead>
         <tbody id="cart-table-body">
@@ -787,15 +787,20 @@
     }
 
     if (existingIndex >= 0) {
-      localCart[existingIndex].quantity = parseInt(localCart[existingIndex].quantity || 0, 10) + qty;
-      localCart[existingIndex].base_quantity = existingBase + baseQuantity;
-      localCart[existingIndex].price = price;
-      localCart[existingIndex].unit_price = unitPrice;
-      localCart[existingIndex].pack_price = packPrice;
-      localCart[existingIndex].units_per_pack = unitsPerPack >= 2 ? unitsPerPack : null;
-      localCart[existingIndex].stock = stock;
+      const updatedItem = localCart[existingIndex];
+      updatedItem.quantity = parseInt(updatedItem.quantity || 0, 10) + qty;
+      updatedItem.base_quantity = existingBase + baseQuantity;
+      updatedItem.price = price;
+      updatedItem.unit_price = unitPrice;
+      updatedItem.pack_price = packPrice;
+      updatedItem.units_per_pack = unitsPerPack >= 2 ? unitsPerPack : null;
+      updatedItem.stock = stock;
+      if (existingIndex > 0) {
+        localCart.splice(existingIndex, 1);
+        localCart.unshift(updatedItem);
+      }
     } else {
-      localCart.push({
+      localCart.unshift({
         id: product.id,
         barcode: product.barcode,
         name: product.name,

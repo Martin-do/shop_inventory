@@ -43,7 +43,7 @@
   </div>
 </section>
 
-<section class="panel" style="padding: 0; overflow: hidden;">
+<section class="panel" style="padding: 0; overflow-x: auto; -webkit-overflow-scrolling: touch;">
   {% for item in page_obj %}
   <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line); {% if not item.is_read %}background: #f4fbf9;{% endif %}">
     <div style="flex: 1; min-width: 240px;">

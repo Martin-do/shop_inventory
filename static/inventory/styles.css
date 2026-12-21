@@ -751,13 +751,15 @@ label {
 }
 
 .scan-box {
-  grid-template-columns: minmax(0, 1fr) 90px auto;
+  grid-template-columns: minmax(0, 1fr) 110px 84px auto;
+  align-items: center;
 }
 
 .pos-layout {
   display: grid;
   gap: 20px;
-  grid-template-columns: minmax(0, 1fr) 452px;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  align-items: start;
 }
 
 .checkout {
@@ -1221,6 +1223,13 @@ label {
   padding: 18px;
 }
 
+@media (max-width: 1120px) {
+  .pos-layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 16px;
+  }
+}
+
 @media (max-width: 980px) {
   .stocktake-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1228,6 +1237,18 @@ label {
 
   .zone-card-grid {
     grid-template-columns: 1fr;
+  }
+
+  .pos-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .checkout {
+    position: static;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1298,11 +1319,26 @@ label {
 }
 
 @media (max-width: 760px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   .heading,
   .stocktake-hero,
   .section-heading-row {
     align-items: flex-start;
     flex-direction: column;
+    gap: 12px;
+  }
+
+  .heading h1 {
+    font-size: 20px;
+  }
+
+  .heading .actions {
+    width: 100%;
+    flex-wrap: wrap;
   }
 
   .stats,
@@ -1314,12 +1350,55 @@ label {
     grid-template-columns: 1fr;
   }
 
-  .page {
+  .scan-box > * {
+    max-width: none !important;
+    width: 100%;
+  }
+
+  .search {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .page,
+  .page.page-pos {
+    padding: 14px 12px;
+  }
+
+  .panel {
     padding: 16px;
+    border-radius: var(--radius-md);
+  }
+
+  /* Keep wide data tables scrollable inside their card instead of clipping or panning the page. */
+  .panel:has(> table),
+  .table-card {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   table {
-    font-size: 14px;
+    font-size: 13.5px;
+  }
+
+  th,
+  td {
+    padding: 10px 10px;
+  }
+
+  .cart-qty-input {
+    width: 68px;
+    height: 40px;
+    min-height: 40px;
+    font-size: 18px;
+  }
+
+  #manager-approval-modal {
+    padding: 10px !important;
+  }
+
+  #manager-approval-pill {
+    right: 12px !important;
+    bottom: max(12px, env(safe-area-inset-bottom)) !important;
   }
 
   .stocktake-hero {
@@ -1344,6 +1423,20 @@ label {
 
   .review-inline-form input {
     max-width: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+
+  .stats article {
+    padding: 14px 16px;
+  }
+
+  .stats span {
+    font-size: 22px;
   }
 }
 
