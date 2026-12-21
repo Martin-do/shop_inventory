@@ -20,8 +20,11 @@
       <a class="button" href="{% url 'stocktake_issues' session.id %}">Issues &amp; clerk review ({{ issue_count }})</a>
     {% endif %}
     {% if session.status == 'draft' and can_start %}<form method="post" action="{% url 'stocktake_start' session.id %}">{% csrf_token %}<button class="button primary">Start counting</button></form>
-    {% elif session.status == 'counting' and can_submit_review %}<form method="post" action="{% url 'stocktake_submit_review' session.id %}">{% csrf_token %}<button class="button primary">Submit for review</button></form>
+    {% elif session.status == 'counting' %}
+      {% if can_apply and session.total_products and not unpriced_products %}<form method="post" action="{% url 'stocktake_quick_apply' session.id %}" onsubmit="return confirm('Approve all counted items and apply this stocktake directly to live stock?');">{% csrf_token %}<button class="button{% if not incomplete_zone_count and not issue_count %} primary{% endif %}" {% if incomplete_zone_count or issue_count %}disabled title="Finish all zones and resolve any flagged issues before quick-applying"{% endif %}>Approve &amp; Apply Now</button></form>{% endif %}
+      {% if can_submit_review %}<form method="post" action="{% url 'stocktake_submit_review' session.id %}">{% csrf_token %}<button class="button{% if not can_apply or not session.total_products or unpriced_products or incomplete_zone_count or issue_count %} primary{% endif %}">Submit for review</button></form>{% endif %}
     {% elif session.status == 'review' %}
+      {% if can_apply and session.total_products and not unpriced_products and unapproved_count %}<form method="post" action="{% url 'stocktake_quick_apply' session.id %}" onsubmit="return confirm('Approve all counted items and apply this stocktake directly to live stock?');">{% csrf_token %}<button class="button{% if not incomplete_zone_count and not issue_count %} primary{% endif %}" {% if incomplete_zone_count or issue_count %}disabled title="Finish all zones and resolve any flagged issues before quick-applying"{% endif %}>Approve &amp; Apply Now</button></form>{% endif %}
       {% if can_review and approvable_priced_count %}<form method="post" action="{% url 'stocktake_approve_all' session.id %}">{% csrf_token %}<button class="button">Approve all priced counts ({{ approvable_priced_count }})</button></form>{% endif %}
       {% if can_apply and approved_ready_count and unresolved_count %}
         <form method="post" action="{% url 'stocktake_split_and_apply' session.id %}" onsubmit="return confirm('Apply {{ approved_ready_count }} approved priced count(s) to live stock now and move {{ unresolved_count }} unresolved item(s) to a follow-up stocktake?');">
@@ -29,7 +32,7 @@
           <button class="button primary" type="submit">Move {{ unresolved_count }} unresolved to follow-up &amp; apply {{ approved_ready_count }} valid</button>
         </form>
       {% endif %}
-      {% if can_apply %}<form method="post" action="{% url 'stocktake_apply' session.id %}">{% csrf_token %}<button class="button {% if not approved_ready_count or not unresolved_count %}primary{% endif %}" {% if unapproved_count or unpriced_products %}disabled title="Approve every count and set all selling prices before applying"{% endif %}>Apply opening inventory</button></form>{% endif %}
+      {% if can_apply %}<form method="post" action="{% url 'stocktake_apply' session.id %}">{% csrf_token %}<button class="button {% if not approved_ready_count or not unresolved_count %}{% if not unapproved_count %}primary{% endif %}{% endif %}" {% if unapproved_count or unpriced_products %}disabled title="Approve every count and set all selling prices before applying"{% endif %}>Apply opening inventory</button></form>{% endif %}
     {% endif %}
   </div>
   {% endif %}

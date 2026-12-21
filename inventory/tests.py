@@ -619,3 +619,11 @@ class RoleAndOfflineTests(TestCase):
         self.assertEqual(sale.cashier_name, "cashier_user")
         self.assertEqual(sale.total, Decimal("48.00"))
 
+    def test_pos_renders_manual_cart_quantity_input(self):
+        self.client.login(username="cashier_user", password="pw")
+        response = self.client.get(reverse("pos"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "cart-qty-input")
+        self.assertContains(response, "setCartQty")
+        self.assertContains(response, "parsed > 9999")
+

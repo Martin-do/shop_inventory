@@ -272,6 +272,7 @@ def _stocktake_detail_context(request, session, zones, staff):
     return {
         "session": session,
         "zones": zones,
+        "incomplete_zone_count": session.zones.filter(is_complete=False).count(),
         "product_totals": product_totals[:100],
         "product_totals_total": product_totals.count(),
         "staff": staff,

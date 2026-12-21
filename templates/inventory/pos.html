@@ -462,9 +462,12 @@
           ${unitToggleHtml ? `<br>${unitToggleHtml}` : ''}
         </td>
         <td style="font-family: var(--font-display); font-size: 18px; font-weight: 700; vertical-align: middle; text-align: center;">
-          <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
+          <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
             <button type="button" class="button" style="width: 36px; height: 36px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, -1)" aria-label="Decrease quantity">-</button>
-            <span style="min-width: 58px; display: inline-block; text-align: center;">${saleQuantity} ${saleUnit === "pack" ? (saleQuantity === 1 ? "pack" : "packs") : (saleQuantity === 1 ? "unit" : "units")}${saleUnit === "pack" ? `<small style="display:block;font-size:10px;color:var(--muted);">${baseQuantity} stock units</small>` : ""}</span>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+              <input type="number" class="cart-qty-input" min="1" max="9999" step="1" inputmode="numeric" value="${saleQuantity}" aria-label="Quantity for ${esc(item.name)}" style="width: 66px; height: 36px; min-height: 36px; padding: 4px 6px; text-align: center; font-family: var(--font-display); font-size: 16px; font-weight: 700; border-radius: 9px;" onchange="setCartQty(${index}, this.value)" onfocus="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();barcodeInput.focus();}">
+              <small style="font-size: 10.5px; color: var(--muted); font-weight: 600; line-height: 1.1;">${saleUnit === "pack" ? (saleQuantity === 1 ? "pack" : "packs") + ` · ${baseQuantity} pcs` : (saleQuantity === 1 ? "unit" : "units")}</small>
+            </div>
             <button type="button" class="button" style="width: 36px; height: 36px; padding: 0; font-size: 16px; border-radius: 9px;" onclick="updateCartQty(${index}, 1)" aria-label="Increase quantity">+</button>
           </div>
         </td>
@@ -507,6 +510,35 @@
       item.base_quantity = newBase;
       saveCartState();
     }
+  }
+
+  function setCartQty(index, rawValue) {
+    if (index < 0 || index >= localCart.length) return;
+    const parsed = parseInt(String(rawValue ?? "").trim(), 10);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      renderCart();
+      return;
+    }
+    if (parsed === 0) {
+      removeFromCart(index);
+      return;
+    }
+    if (parsed > 9999) {
+      alert("That quantity looks like a barcode scan. Click the barcode box before scanning the next item.");
+      renderCart();
+      return;
+    }
+    const item = localCart[index];
+    const newBase = cartBaseUnits(item, parsed);
+    const combinedBase = baseUnitsInCartForBarcode(item.barcode, index) + newBase;
+    if (item.stock !== undefined && combinedBase > item.stock) {
+      alert(`Only ${item.stock} base units of ${item.name} are in stock.`);
+      renderCart();
+      return;
+    }
+    item.quantity = parsed;
+    item.base_quantity = newBase;
+    saveCartState();
   }
 
   function removeFromCart(index) {

@@ -129,8 +129,15 @@ def receipt_list(request):
         "created_by", "submitted_by", "applied_by", "supplier_record"
     ).prefetch_related("lines")
     suppliers_qs = Supplier.objects.filter(is_active=True).annotate(
-        receipt_count=Count("receipts", distinct=True),
-        last_receipt_at=Max("receipts__created_at"),
+        receipt_count=Count(
+            "receipts",
+            filter=Q(receipts__status=StockReceipt.STATUS_APPLIED),
+            distinct=True,
+        ),
+        last_receipt_at=Max(
+            "receipts__applied_at",
+            filter=Q(receipts__status=StockReceipt.STATUS_APPLIED),
+        ),
     )
     if query:
         suppliers_qs = suppliers_qs.filter(
@@ -227,14 +234,35 @@ def supplier_detail(request, supplier_id):
 def supplier_receive(request, supplier_id):
     supplier = get_object_or_404(Supplier, pk=supplier_id)
     reference = request.POST.get("reference", "").strip()
+    invoice_reference = request.POST.get("invoice_reference", "").strip()
+    notes = request.POST.get("notes", "").strip()
+    force_new = request.POST.get("force_new") == "1"
+
+    if not force_new and not reference and not invoice_reference and not notes:
+        existing_empty = (
+            StockReceipt.objects.filter(
+                supplier_record=supplier,
+                status=StockReceipt.STATUS_DRAFT,
+                lines__isnull=True,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        if existing_empty:
+            messages.info(
+                request,
+                f"Opened existing empty draft '{existing_empty.reference}' for {supplier.name} instead of creating a duplicate.",
+            )
+            return redirect("stock_receipt_detail", receipt_id=existing_empty.pk)
+
     if not reference:
         reference = f"{supplier.name} — {timezone.localdate().strftime('%d %b %Y')}"[:180]
     receipt = StockReceipt.objects.create(
         reference=reference,
         supplier=supplier.name,
         supplier_record=supplier,
-        invoice_reference=request.POST.get("invoice_reference", "").strip(),
-        notes=request.POST.get("notes", "").strip(),
+        invoice_reference=invoice_reference,
+        notes=notes,
         created_by=request.user,
     )
     messages.success(request, f"Started delivery '{receipt.reference}' for {supplier.name}. Add the delivered products below.")
@@ -650,3 +678,112 @@ def receipt_apply(request, receipt_id):
     receipt.save(update_fields=["status", "applied_by", "applied_at"])
     messages.success(request, f"Receipt applied. {movements} product stock balances increased.")
     return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+
+@permission_required("apply_stock_receipts")
+@require_POST
+@transaction.atomic
+def receipt_quick_apply(request, receipt_id):
+    receipt = get_object_or_404(
+        StockReceipt.objects.select_for_update(),
+        pk=receipt_id,
+        status__in=[StockReceipt.STATUS_DRAFT, StockReceipt.STATUS_SUBMITTED],
+    )
+    lines = list(
+        receipt.lines.select_for_update().select_related("product").all()
+    )
+    if not lines:
+        messages.error(request, "Add at least one delivered product before applying.")
+        return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+    missing_price = unpriced_in_receipt(receipt)
+    if missing_price.exists():
+        messages.error(request, price_block_message(missing_price))
+        return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+    active_conflicts = [
+        line.product.name
+        for line in lines
+        if line.product.stocktake_counts.filter(
+            session__status__in=[
+                StocktakeSession.STATUS_DRAFT,
+                StocktakeSession.STATUS_COUNTING,
+                StocktakeSession.STATUS_REVIEW,
+            ]
+        ).exists()
+    ]
+    if active_conflicts:
+        names = ", ".join(active_conflicts[:5])
+        suffix = "…" if len(active_conflicts) > 5 else ""
+        messages.error(
+            request,
+            f"Cannot apply this receipt while an active stocktake includes: {names}{suffix}. "
+            "Keep the receipt pending and apply it after that stocktake is applied or cancelled.",
+        )
+        return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+    now = timezone.now()
+    for line in lines:
+        if line.status != StockReceiptLine.STATUS_APPROVED:
+            line.approved_quantity = (
+                line.approved_quantity
+                if line.approved_quantity is not None
+                else line.quantity_received
+            )
+            line.status = StockReceiptLine.STATUS_APPROVED
+            line.approved_by = request.user
+            line.approved_at = now
+            line.save(update_fields=[
+                "approved_quantity", "status", "approved_by", "approved_at", "updated_at",
+            ])
+
+    movements = 0
+    for line in lines:
+        quantity = line.approved_quantity or 0
+        if quantity <= 0:
+            continue
+        note_bits = [f"Stock receipt #{receipt.pk}: {receipt.reference}"]
+        if receipt.supplier:
+            note_bits.append(receipt.supplier)
+        if receipt.invoice_reference:
+            note_bits.append(f"Invoice {receipt.invoice_reference}")
+        StockMovement.objects.create(
+            product=line.product,
+            actor=request.user,
+            movement_type=StockMovement.RECEIVE,
+            quantity=quantity,
+            note=" | ".join(note_bits)[:240],
+        )
+        movements += 1
+
+    update_fields = ["status", "applied_by", "applied_at"]
+    if receipt.status == StockReceipt.STATUS_DRAFT:
+        receipt.submitted_by = request.user
+        receipt.submitted_at = now
+        update_fields.extend(["submitted_by", "submitted_at"])
+    receipt.status = StockReceipt.STATUS_APPLIED
+    receipt.applied_by = request.user
+    receipt.applied_at = now
+    receipt.save(update_fields=update_fields)
+    messages.success(
+        request,
+        f"Receipt approved and applied directly. {movements} product stock balances increased.",
+    )
+    return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+
+
+@permission_required("receive_stock")
+@require_POST
+@transaction.atomic
+def receipt_discard(request, receipt_id):
+    receipt = get_object_or_404(StockReceipt.objects.select_for_update(), pk=receipt_id)
+    if receipt.status != StockReceipt.STATUS_DRAFT:
+        messages.error(request, "Only draft receipts can be discarded.")
+        return redirect("stock_receipt_detail", receipt_id=receipt.pk)
+    supplier_id = receipt.supplier_record_id
+    ref = receipt.reference
+    receipt.delete()
+    messages.success(request, f"Draft receipt '{ref}' discarded.")
+    if supplier_id:
+        return redirect("stock_supplier_detail", supplier_id=supplier_id)
+    return redirect("receive_stock")

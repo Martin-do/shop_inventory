@@ -1,14 +1,19 @@
+from collections import defaultdict
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.contrib.auth.models import User
-from django.db.models import Count
+from django.db.models import Count, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
-from .access_control import has_access
+from .access_control import has_access, permission_required
+from .models import Product, StockMovement
+from .pricing_gate import price_block_message, unpriced_in_session
+from .stocktake_issues import analyze_session_issues
 from . import hardened_stocktake_views, stocktake_search, stocktake_views
 from .stocktake_models import StocktakeCount, StocktakeRemovedCount, StocktakeSession, StocktakeZone
 
@@ -269,3 +274,87 @@ stocktake_review_count = login_required(stocktake_views.stocktake_review_count._
 stocktake_approve_all = login_required(stocktake_views.stocktake_approve_all.__wrapped__)
 stocktake_cancel = login_required(stocktake_views.stocktake_cancel.__wrapped__)
 stocktake_apply = login_required(stocktake_views.stocktake_apply.__wrapped__)
+
+
+@permission_required("apply_stocktakes")
+@require_POST
+@transaction.atomic
+def stocktake_quick_apply(request, session_id):
+    session = get_object_or_404(
+        StocktakeSession.objects.select_for_update(),
+        pk=session_id,
+        status__in=[StocktakeSession.STATUS_COUNTING, StocktakeSession.STATUS_REVIEW],
+    )
+    if not session.counts.exists():
+        messages.error(request, "Count at least one product before applying opening inventory.")
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    incomplete_zones = list(
+        session.zones.filter(is_complete=False).values_list("name", flat=True)
+    )
+    if incomplete_zones:
+        names = ", ".join(incomplete_zones[:4])
+        suffix = "…" if len(incomplete_zones) > 4 else ""
+        messages.error(
+            request,
+            f"Finish all counting zones before quick-applying ({names}{suffix}).",
+        )
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    issue_summary = analyze_session_issues(session)
+    if issue_summary["total_issues"] > 0:
+        messages.error(
+            request,
+            f"Resolve {issue_summary['total_issues']} stocktake issue(s) in the Issues queue before quick-applying.",
+        )
+        return redirect("stocktake_issues", session_id=session.pk)
+
+    missing_price = unpriced_in_session(session)
+    if missing_price.exists():
+        messages.error(request, price_block_message(missing_price))
+        return redirect("stocktake_detail", session_id=session.pk)
+
+    now = timezone.now()
+    for count in session.counts.select_for_update().exclude(status=StocktakeCount.STATUS_APPROVED):
+        count.approved_good_quantity = (
+            count.recount_quantity if count.recount_quantity is not None else count.good_quantity
+        )
+        count.status = StocktakeCount.STATUS_APPROVED
+        count.approved_by = request.user
+        count.approved_at = now
+        count.save(update_fields=[
+            "approved_good_quantity", "status", "approved_by", "approved_at",
+        ])
+
+    totals = defaultdict(int)
+    for row in session.counts.values("product_id").annotate(total=Sum("approved_good_quantity")):
+        totals[row["product_id"]] = row["total"] or 0
+
+    products = Product.objects.select_for_update().filter(pk__in=totals)
+    movements = 0
+    for product in products:
+        target = totals[product.pk]
+        difference = target - product.stock_on_hand
+        if difference:
+            StockMovement.objects.create(
+                product=product,
+                actor=request.user,
+                movement_type=StockMovement.ADJUSTMENT,
+                quantity=difference,
+                note=f"Opening inventory: {session.name} (session #{session.pk})"[:240],
+            )
+            movements += 1
+
+    update_fields = ["status", "applied_by", "applied_at"]
+    if session.status == StocktakeSession.STATUS_COUNTING:
+        session.submitted_at = now
+        update_fields.append("submitted_at")
+    session.status = StocktakeSession.STATUS_APPLIED
+    session.applied_by = request.user
+    session.applied_at = now
+    session.save(update_fields=update_fields)
+    messages.success(
+        request,
+        f"Stocktake approved and applied directly. {movements} product stock balances updated.",
+    )
+    return redirect("stocktake_detail", session_id=session.pk)

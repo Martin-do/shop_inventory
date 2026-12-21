@@ -557,3 +557,122 @@ class PersistentSupplierReceiptTests(TestCase):
         self.assertEqual(res_owner.status_code, 200)
         owner_row = res_owner.json()["results"][0]
         self.assertEqual(owner_row["cost_price"], "450.00")
+
+    def test_receipt_quick_apply_approves_and_applies_draft_in_one_click(self):
+        receipt = StockReceipt.objects.create(reference="Quick Apply 1", created_by=self.clerk)
+        StockReceiptLine.objects.create(
+            receipt=receipt, product=self.product, quantity_received=15, entered_by=self.clerk,
+        )
+
+        # Clerk without apply permission is blocked
+        self.client.force_login(self.clerk)
+        self.client.post(reverse("stock_receipt_quick_apply", args=[receipt.pk]))
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.status, StockReceipt.STATUS_DRAFT)
+        self.assertEqual(self.product.stock_on_hand, 0)
+
+        # Owner applies draft directly in one click
+        self.client.force_login(self.owner)
+        res = self.client.post(reverse("stock_receipt_quick_apply", args=[receipt.pk]))
+        self.assertRedirects(res, reverse("stock_receipt_detail", args=[receipt.pk]))
+        receipt.refresh_from_db()
+        line = receipt.lines.get()
+        self.assertEqual(receipt.status, StockReceipt.STATUS_APPLIED)
+        self.assertIsNotNone(receipt.submitted_at)
+        self.assertEqual(line.status, StockReceiptLine.STATUS_APPROVED)
+        self.assertEqual(line.approved_quantity, 15)
+        self.assertEqual(self.product.stock_on_hand, 15)
+
+    def test_receipt_quick_apply_blocks_unpriced_and_active_stocktake(self):
+        unpriced = Product.objects.create(
+            name="No Price Item", barcode="NP-QA-1", selling_price=Decimal("0.00"),
+        )
+        receipt = StockReceipt.objects.create(reference="Blocked QA", created_by=self.clerk)
+        StockReceiptLine.objects.create(
+            receipt=receipt, product=unpriced, quantity_received=4, entered_by=self.clerk,
+        )
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stock_receipt_quick_apply", args=[receipt.pk]))
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.status, StockReceipt.STATUS_DRAFT)
+        self.assertEqual(unpriced.stock_on_hand, 0)
+
+        # Now test active stocktake conflict
+        receipt2 = StockReceipt.objects.create(reference="Conflict QA", created_by=self.clerk)
+        StockReceiptLine.objects.create(
+            receipt=receipt2, product=self.product, quantity_received=5, entered_by=self.clerk,
+        )
+        session = StocktakeSession.objects.create(
+            name="Open Count", created_by=self.owner, status=StocktakeSession.STATUS_COUNTING,
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Main")
+        StocktakeCount.objects.create(
+            session=session, zone=zone, product=self.product, good_quantity=2, counted_by=self.owner,
+        )
+        self.client.post(reverse("stock_receipt_quick_apply", args=[receipt2.pk]))
+        receipt2.refresh_from_db()
+        self.assertEqual(receipt2.status, StockReceipt.STATUS_DRAFT)
+        self.assertEqual(self.product.stock_on_hand, 0)
+
+    def test_supplier_list_counts_only_applied_deliveries(self):
+        from .models import Supplier
+        supplier = Supplier.objects.create(name="Delta Pharma")
+        StockReceipt.objects.create(
+            reference="Open Draft Only", supplier=supplier.name, supplier_record=supplier, created_by=self.clerk,
+        )
+        self.client.force_login(self.clerk)
+        res = self.client.get(reverse("receive_stock"))
+        sup_ctx = next(s for s in res.context["suppliers"] if s.pk == supplier.pk)
+        self.assertEqual(sup_ctx.receipt_count, 0)
+        self.assertIsNone(sup_ctx.last_receipt_at)
+        self.assertIsNotNone(sup_ctx.open_draft)
+        self.assertContains(res, "No deliveries recorded yet")
+        self.assertContains(res, "button primary\" href=\"" + reverse("stock_receipt_detail", args=[sup_ctx.open_draft.pk]) + "\"")
+
+        # After applying, count and last_receipt_at reflect the applied delivery
+        draft = sup_ctx.open_draft
+        StockReceiptLine.objects.create(
+            receipt=draft, product=self.product, quantity_received=3, entered_by=self.clerk,
+        )
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stock_receipt_quick_apply", args=[draft.pk]))
+        res_after = self.client.get(reverse("receive_stock"))
+        sup_after = next(s for s in res_after.context["suppliers"] if s.pk == supplier.pk)
+        self.assertEqual(sup_after.receipt_count, 1)
+        self.assertIsNotNone(sup_after.last_receipt_at)
+
+    def test_supplier_receive_reuses_empty_draft_unless_force_new(self):
+        from .models import Supplier
+        supplier = Supplier.objects.create(name="Alpha Meds")
+        self.client.force_login(self.clerk)
+
+        self.client.post(reverse("stock_supplier_receive", args=[supplier.pk]))
+        self.assertEqual(StockReceipt.objects.filter(supplier_record=supplier).count(), 1)
+        first = StockReceipt.objects.get(supplier_record=supplier)
+
+        # Accidental second click without force_new reuses the empty draft
+        res = self.client.post(reverse("stock_supplier_receive", args=[supplier.pk]))
+        self.assertRedirects(res, reverse("stock_receipt_detail", args=[first.pk]))
+        self.assertEqual(StockReceipt.objects.filter(supplier_record=supplier).count(), 1)
+
+        # Explicit force_new=1 starts a second draft
+        self.client.post(reverse("stock_supplier_receive", args=[supplier.pk]), {"force_new": "1"})
+        self.assertEqual(StockReceipt.objects.filter(supplier_record=supplier).count(), 2)
+
+    def test_receipt_discard_deletes_only_drafts(self):
+        from .models import Supplier
+        supplier = Supplier.objects.create(name="Discard Supplier")
+        draft = StockReceipt.objects.create(
+            reference="Discard Me", supplier=supplier.name, supplier_record=supplier, created_by=self.clerk,
+        )
+        self.client.force_login(self.clerk)
+        res = self.client.post(reverse("stock_receipt_discard", args=[draft.pk]))
+        self.assertRedirects(res, reverse("stock_supplier_detail", args=[supplier.pk]))
+        self.assertFalse(StockReceipt.objects.filter(pk=draft.pk).exists())
+
+        submitted = StockReceipt.objects.create(
+            reference="Keep Me", supplier=supplier.name, supplier_record=supplier,
+            created_by=self.clerk, status=StockReceipt.STATUS_SUBMITTED,
+        )
+        self.client.post(reverse("stock_receipt_discard", args=[submitted.pk]))
+        self.assertTrue(StockReceipt.objects.filter(pk=submitted.pk).exists())

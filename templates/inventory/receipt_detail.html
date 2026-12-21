@@ -206,12 +206,26 @@
   </table>
 </section>
 
-{% if receipt.status == "draft" and can_receive_stock %}
-<form method="post" action="{% url 'stock_receipt_submit' receipt.pk %}" style="margin-top:16px;">
-  {% csrf_token %}
-  <button class="button primary" type="submit">Submit Receipt for Approval</button>
-  <span style="font-size:13px;color:var(--muted);margin-left:8px;">Submitting does not change live stock.</span>
-</form>
+{% if receipt.status == "draft" %}
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;">
+  {% if can_apply and lines %}
+  <form method="post" action="{% url 'stock_receipt_quick_apply' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Approve all entered lines and apply this receipt directly to live stock?');">
+    {% csrf_token %}
+    <button class="button primary" type="submit" {% if unpriced_products %}disabled title="Set selling prices for all products first"{% endif %}>Save &amp; Apply Directly to Live Stock</button>
+  </form>
+  {% endif %}
+  {% if can_receive_stock %}
+  <form method="post" action="{% url 'stock_receipt_submit' receipt.pk %}" style="margin:0;">
+    {% csrf_token %}
+    <button class="button{% if not can_apply or not lines %} primary{% endif %}" type="submit">Submit Receipt for Approval</button>
+  </form>
+  <form method="post" action="{% url 'stock_receipt_discard' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Discard this draft receipt? This cannot be undone.');">
+    {% csrf_token %}
+    <button class="button" type="submit" style="border-color:var(--danger);color:var(--danger);">Discard draft</button>
+  </form>
+  {% endif %}
+  <span style="font-size:13px;color:var(--muted);">{% if can_apply and lines %}Apply immediately updates live stock; submitting keeps it pending for review.{% else %}Submitting does not change live stock.{% endif %}</span>
+</div>
 {% elif receipt.status == "submitted" %}
 <section class="panel" style="margin-top:16px;">
   <h3 style="margin-top:0;">Approval status</h3>
@@ -221,18 +235,26 @@
     Some products in this receipt are part of an active stocktake. The receipt can be reviewed now, but application will be blocked until that stocktake is applied or cancelled.
   </div>
   {% endif %}
-  {% if can_bulk_approve and approvable_priced_count > 0 %}
-  <form method="post" action="{% url 'stock_receipt_approve_all' receipt.pk %}" style="margin-bottom:10px;">
-    {% csrf_token %}
-    <button class="button" type="submit">Approve All Priced Lines ({{ approvable_priced_count }})</button>
-  </form>
-  {% endif %}
-  {% if can_apply %}
-  <form method="post" action="{% url 'stock_receipt_apply' receipt.pk %}">
-    {% csrf_token %}
-    <button class="button primary" type="submit" {% if unapproved_count %}disabled title="Approve every line first"{% endif %}>Apply Approved Receipt to Live Stock</button>
-  </form>
-  {% endif %}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+    {% if can_apply and unapproved_count > 0 and not unpriced_products %}
+    <form method="post" action="{% url 'stock_receipt_quick_apply' receipt.pk %}" style="margin:0;" onsubmit="return confirm('Approve all remaining lines and apply this receipt to live stock?');">
+      {% csrf_token %}
+      <button class="button primary" type="submit">Approve All &amp; Apply to Live Stock</button>
+    </form>
+    {% endif %}
+    {% if can_bulk_approve and approvable_priced_count > 0 %}
+    <form method="post" action="{% url 'stock_receipt_approve_all' receipt.pk %}" style="margin:0;">
+      {% csrf_token %}
+      <button class="button" type="submit">Approve All Priced Lines ({{ approvable_priced_count }})</button>
+    </form>
+    {% endif %}
+    {% if can_apply %}
+    <form method="post" action="{% url 'stock_receipt_apply' receipt.pk %}" style="margin:0;">
+      {% csrf_token %}
+      <button class="button{% if not unapproved_count %} primary{% endif %}" type="submit" {% if unapproved_count %}disabled title="Approve every line first"{% endif %}>Apply Approved Receipt to Live Stock</button>
+    </form>
+    {% endif %}
+  </div>
 </section>
 {% elif receipt.status == "applied" %}
 <section class="panel" style="margin-top:16px;">

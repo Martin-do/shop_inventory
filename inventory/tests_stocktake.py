@@ -1055,3 +1055,92 @@ class UnpricedStocktakeGateTests(OpeningStocktakeTests):
         })
         self.assertFalse(form.is_valid())
         self.assertIn("units_per_pack", form.errors)
+
+    def test_stocktake_quick_apply_approves_and_applies_counting_session(self):
+        session = StocktakeSession.objects.create(
+            name="Quick Stocktake",
+            created_by=self.admin,
+            status=StocktakeSession.STATUS_COUNTING,
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Main", is_complete=True)
+        self.product.selling_price = Decimal("500.00")
+        self.product.save(update_fields=["selling_price"])
+        count = StocktakeCount.objects.create(
+            session=session,
+            zone=zone,
+            product=self.product,
+            good_quantity=18,
+            counted_by=self.clerk,
+        )
+
+        # Clerk without apply_stocktakes permission is denied
+        self.client.force_login(self.clerk)
+        self.client.post(reverse("stocktake_quick_apply", args=[session.pk]))
+        session.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_COUNTING)
+        self.assertEqual(self.product.stock_on_hand, 0)
+
+        # Owner approves and applies in one click
+        self.client.force_login(self.admin)
+        res = self.client.post(reverse("stocktake_quick_apply", args=[session.pk]))
+        self.assertRedirects(res, reverse("stocktake_detail", args=[session.pk]))
+        session.refresh_from_db()
+        count.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_APPLIED)
+        self.assertEqual(count.status, StocktakeCount.STATUS_APPROVED)
+        self.assertEqual(count.approved_good_quantity, 18)
+        self.assertEqual(self.product.stock_on_hand, 18)
+
+    def test_stocktake_quick_apply_blocks_incomplete_zones_and_unresolved_issues(self):
+        session = StocktakeSession.objects.create(
+            name="Guarded Quick Stocktake",
+            created_by=self.admin,
+            status=StocktakeSession.STATUS_COUNTING,
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Main", is_complete=False)
+        self.product.selling_price = Decimal("500.00")
+        self.product.save(update_fields=["selling_price"])
+        count = StocktakeCount.objects.create(
+            session=session,
+            zone=zone,
+            product=self.product,
+            good_quantity=10,
+            counted_by=self.clerk,
+        )
+
+        self.client.force_login(self.admin)
+        res_incomplete = self.client.post(reverse("stocktake_quick_apply", args=[session.pk]))
+        self.assertRedirects(res_incomplete, reverse("stocktake_detail", args=[session.pk]))
+        session.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_COUNTING)
+        self.assertEqual(self.product.stock_on_hand, 0)
+
+        # Finish zone, then flag an unresolved issue
+        zone.is_complete = True
+        zone.save(update_fields=["is_complete"])
+        count.status = StocktakeCount.STATUS_RECOUNT
+        count.save(update_fields=["status"])
+        res_issues = self.client.post(reverse("stocktake_quick_apply", args=[session.pk]))
+        self.assertRedirects(res_issues, reverse("stocktake_issues", args=[session.pk]))
+        session.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_COUNTING)
+        self.assertEqual(self.product.stock_on_hand, 0)
+
+    def test_stocktake_quick_apply_blocks_unpriced_products(self):
+        session = StocktakeSession.objects.create(
+            name="Unpriced Quick Stocktake",
+            created_by=self.admin,
+            status=StocktakeSession.STATUS_COUNTING,
+        )
+        zone = StocktakeZone.objects.create(session=session, name="Main", is_complete=True)
+        unpriced = Product.objects.create(
+            name="Unpriced Soap", barcode="UNPRICED-QS-1", selling_price=Decimal("0.00"),
+        )
+        StocktakeCount.objects.create(
+            session=session, zone=zone, product=unpriced, good_quantity=5, counted_by=self.admin,
+        )
+        self.client.force_login(self.admin)
+        self.client.post(reverse("stocktake_quick_apply", args=[session.pk]))
+        session.refresh_from_db()
+        self.assertEqual(session.status, StocktakeSession.STATUS_COUNTING)
+        self.assertEqual(unpriced.stock_on_hand, 0)
